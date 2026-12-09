@@ -1,6 +1,6 @@
 using GWBackground: Ωgw, spectral_density, AnalyticInclination, CatalogInclination,
-                 inclination_factor, average_mode_config_name, average_mode_type,
-                 SUPPORTED_AVERAGE_MODES
+                    inclination_factor, average_mode_config_name, average_mode_type,
+                    SUPPORTED_AVERAGE_MODES
 using BackgroundCosmology: hubble_constant_si
 using ForwardDiff
 using Statistics

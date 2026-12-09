@@ -3,7 +3,9 @@ function _orf_psd_pairwise_weight(
         psds::AbstractMatrix{Float64}
 )
     # orf[i,j,f], psds[f, i] matches Python stacking on axis=-1
-    # Returns g(f) such that network variance V(f)=1/g(f) and effective_psd(f)=sqrt(V(f)).
+    # Returns g(f) = 0.16 Σ_{a<b} γ_ab² / (S_a S_b), where 0.16 = (2/5)² squares the
+    # 2/5 inclination-average prefactor. The network variance is V(f) = 1/g(f) and
+    # effective_psd(f) = sqrt(V(f)).
     nfreq = size(orf, 3)
     n_det = size(orf, 1)
     size(psds, 1) == nfreq || throw(DimensionMismatch("psds row count"))
@@ -25,23 +27,24 @@ function _orf_psd_pairwise_weight(
 end
 
 """
-    effective_psd(frequencies, detectors) -> Vector{Float64}
+    effective_psd(detectors, frequencies) -> Vector{Float64}
 
-Per-frequency **effective strain PSD** (amplitude units, like ``\\sqrt{S_h}``) for an isotropic
-background: the square root of the reciprocal of the pairwise ORF–PSD aggregate. The square
-`effective_psd .^ 2` matches the per-frequency network variance returned historically by Python
-`asgwb.likelihood.core.covariance.covariance_on_grid` / the former Julia `covariance_on_grid`.
+Network effective noise spectral density ``S_{\\mathrm{eff}}(f)`` in Hz⁻¹,
 
-Requires at least two detectors.
+```math
+S_{\\mathrm{eff}}(f) = \\left(\\frac{2}{5}\\sqrt{\\sum_{a<b}\\frac{\\gamma_{ab}(f)^2}{S_a(f) S_b(f)}}\\right)^{-1}.
+```
+
+Squaring the bracket gives ``S_{\\mathrm{eff}}^{-2} = 0.16\\,\\sum_{a<b}\\gamma_{ab}^2/(S_a S_b)``, where ``0.16 = (2/5)^2``. Requires at least two detectors.
 """
 function effective_psd(
-        frequencies::AbstractVector{<:Real},
-        detectors::AbstractVector{<:Detector}
+        detectors::AbstractVector{<:Detector},
+        frequencies::AbstractVector{<:Real}
 )
     length(detectors) >= 2 ||
         throw(ArgumentError("effective_psd requires at least two detectors"))
     f = Float64.(collect(frequencies))
-    orf = pairwise_overlap_reduction_function(f, detectors)
+    orf = pairwise_overlap_reduction_function(detectors, f)
     psd_vecs = [det.psd(f) for det in detectors]
     psds = Matrix(reduce(hcat, psd_vecs)) # nfreq × n_det
     denom = _orf_psd_pairwise_weight(orf, psds)

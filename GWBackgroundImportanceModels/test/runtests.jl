@@ -5,7 +5,7 @@ using GWBackgroundInference
 using BackgroundCosmology
 using ADTypes: AutoForwardDiff, AutoEnzyme
 using DataInterpolations: LinearInterpolation
-using Distributions: Uniform
+using Distributions: Normal, Uniform, logpdf
 using Enzyme
 using ForwardDiff
 using LogDensityProblems
@@ -45,7 +45,7 @@ const SAMPLES = (
     luminosity_distance = [430.0, 880.0]
 )
 
-function prepared(samples = SAMPLES; C = LambdaCDM, P = ModifiedPropagation,
+function prepared(samples = SAMPLES; C = FlatLCDM, P = ModifiedPropagation,
         fiducials = FIDUCIALS, z_grid = DEFAULT_Z_GRID)
     return prepare_bns_madau_dickinson_model(samples, fiducials, C, P; z_grid)
 end
@@ -63,7 +63,7 @@ end
 
 @testset "preparation caches and fixed-fixture parity" begin
     model = prepared()
-    @test model isa BNSMadauDickinsonImportanceModel{LambdaCDM, ModifiedPropagation}
+    @test model isa BNSMadauDickinsonImportanceModel{FlatLCDM, ModifiedPropagation}
     @test model.z_grid isa Vector{Float64}
     @test model.proposal_log_pdf isa Vector{Float64}
     @test length(model.z_grid) == length(DEFAULT_Z_GRID)
@@ -104,14 +104,14 @@ end
     # Λ == fiducials the target density is bit-identical to the cached proposal density.
     # If these ever diverge, every posterior silently acquires a per-sample offset.
     @test GWBackgroundImportanceModels._bns_grid_terms(
-        LambdaCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift).log_p ==
+        FlatLCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift).log_p ==
           model.proposal_log_pdf
 
     # The full weight expression vanishes when `d_L_fid` is built through the *same* grid
     # path the hot path uses, so nothing is left but exact cancellation.
     z = SAMPLES.redshift
     d_l_grid = LinearInterpolation(
-        distance_and_volume_grid(cosmology(LambdaCDM, FIDUCIALS),
+        distance_and_volume_grid(cosmology(FlatLCDM, FIDUCIALS),
             model.z_grid).luminosity_distance,
         model.z_grid
     )(z)
@@ -254,6 +254,81 @@ end
           Set(keys(FIDUCIALS))
 end
 
+@testset "BNS importance path: forward_model is multiplicative in R₀" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    for mode in (AnalyticInclination(), CatalogInclination())
+        base = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode).spectral_density
+        doubled = forward_model(model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; R₀ = 2 * FIDUCIALS.R₀)); average_mode = mode).spectral_density
+        @test all(isfinite, base)
+        @test all(>(0), base)
+        @test doubled ≈ 2 .* base rtol = 1e-12
+    end
+    # The two inclination conventions differ by the analytic 2/5 factor.
+    analytic = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = AnalyticInclination()).spectral_density
+    sampled = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = CatalogInclination()).spectral_density
+    @test analytic ≈ (2 / 5) .* sampled rtol = 1e-12
+end
+
+@testset "BNS importance path: spectrum scales as 1/H0 at fixed Ωm" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    scaled = map((60.0, 67.0, 80.0)) do H0
+        S = forward_model(model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; H0)); average_mode = AnalyticInclination()).spectral_density
+        H0 .* S
+    end
+    @test all(isfinite, scaled[1]) && all(>(0), scaled[1])
+    @test scaled[2] ≈ scaled[1] rtol = 1e-12
+    @test scaled[3] ≈ scaled[1] rtol = 1e-12
+end
+
+@testset "BNS importance path: logjoint is prior plus Gaussian log likelihood" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    frequencies = [20.0, 40.0]
+    observation_time = 1.5
+    prior = (
+        H0 = Uniform(20.0, 140.0),
+        Ωm = Uniform(0.05, 0.95),
+        Ξ₀ = Uniform(0.5, 5.0),
+        Ξₙ = Uniform(0.0, 3.0),
+        γ = Uniform(0.5, 10.0),
+        κ = Uniform(0.05, 10.0),
+        zpeak = Uniform(0.05, 10.0),
+        R₀ = Uniform(10.0, 1000.0)
+    )
+    for mode in (AnalyticInclination(), CatalogInclination())
+        signal = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode).spectral_density
+        # Scale the noise to the signal. An arbitrary PSD puts the log likelihood where
+        # this identity tests floating-point noise instead of the model.
+        unit_scale = GWBackground.gaussian_bin_scale(;
+            effective_psd = ones(2), frequencies, observation_time)
+        effective_psd = signal ./ unit_scale
+        scale = GWBackground.gaussian_bin_scale(;
+            effective_psd, frequencies, observation_time)
+        @test scale ≈ signal rtol = 1e-10
+        observed = signal .+ 0.3 .* scale
+        turing_model = gwbackground_importance_turing_model(
+            model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
+            frequencies, effective_psd, observation_time, mode)
+        expected = sum(logpdf(prior[k], FIDUCIALS[k]) for k in keys(prior)) +
+                   sum(logpdf.(Normal.(signal, scale), observed))
+        @test Turing.logjoint(turing_model, FIDUCIALS) ≈ expected rtol = 1e-10
+        # A mismatched convention moves the score: the constant-factor bias is detectable.
+        other = mode isa AnalyticInclination ? CatalogInclination() : AnalyticInclination()
+        mismatched = gwbackground_importance_turing_model(
+            model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
+            frequencies, effective_psd, observation_time, other)
+        @test !isapprox(Turing.logjoint(mismatched, FIDUCIALS), expected; rtol = 1e-6)
+    end
+end
+
 @testset "Enzyme gradient matches ForwardDiff on BNS Turing model" begin
     model = prepared()
     polarization_power = Float64[1.0 1.5; 2.0 2.5]
@@ -300,130 +375,4 @@ end
 
     @test ℓ_ez≈ℓ_fd rtol=1.0e-5 atol=1.0e-6
     @test collect(g_ez)≈collect(g_fd) rtol=1.0e-5 atol=1.0e-6
-end
-
-# --------------------------------------------------------------------------
-# Amplitude scalings
-# --------------------------------------------------------------------------
-
-@testset "amplitude scalings dispatch" begin
-    @test AMPLITUDE_PARAMETERS == (:H0, :R₀)
-
-    h0 = bns_amplitude_scalings(:H0)
-    @test h0.amplitude_fn === amplitude_H0
-    @test h0.merger_rate_fn === merger_rate_amplitude_H0
-    r0 = bns_amplitude_scalings(:R₀)
-    @test r0.amplitude_fn === amplitude_R₀
-    @test r0.merger_rate_fn === merger_rate_amplitude_R₀
-
-    # `f = g_R · g_F`: H0 has g_F = φ², R₀ has g_F = 1.
-    @test amplitude_H0(70.0) ≈ merger_rate_amplitude_H0(70.0) * 70.0^2
-    @test amplitude_R₀(161.0) == merger_rate_amplitude_R₀(161.0)
-
-    # A parameter that is not strictly multiplicative must not silently marginalize.
-    @test_throws ArgumentError bns_amplitude_scalings(:Ωm)
-    @test_throws ArgumentError bns_amplitude_scalings(:zpeak)
-end
-
-@testset "the amplitude parameters are exactly multiplicative" begin
-    # This is the assumption the entire marginalization rests on, and it has no Python
-    # counterpart: `gwbackground_amplitude_marginalized_turing_model` integrates
-    # `A(φ) = f(φ)/f(φ_fid)` out of the likelihood analytically, which is only correct if
-    # the *real* forward model factorizes as `μ(φ, θ) = A(φ) m(θ)`. Assert it against
-    # `forward_model` itself rather than re-deriving the scalings.
-    polarization_power = Float64[1.0 1.5; 2.0 2.5]
-    # Production families: neither the dark-energy equation of state nor modified
-    # propagation may spoil the factorization, so both are exercised away from their GR /
-    # ΛCDM values.
-    for (C, P, base) in (
-        (LambdaCDM, ModifiedPropagation, FIDUCIALS),
-        (W0CDM, ModifiedPropagation, merge(FIDUCIALS, (w0 = -0.8, Ξ₀ = 1.4, Ξₙ = 0.7)))
-    )
-        model = prepared(; C, P, fiducials = base)
-        for (name, amplitude_fn) in ((:H0, amplitude_H0), (:R₀, amplitude_R₀))
-            fid = base[name]
-            template = forward_model(model, polarization_power, SAMPLES,
-                merge(TARGET, base, NamedTuple{(name,)}((fid,)))).spectral_density
-            for φ in (0.6 * fid, 0.85 * fid, fid, 1.3 * fid, 1.8 * fid)
-                Λ = merge(TARGET, base, NamedTuple{(name,)}((φ,)))
-                scaled = forward_model(
-                    model, polarization_power, SAMPLES, Λ).spectral_density
-                @test scaled ≈ (amplitude_fn(φ) / amplitude_fn(fid)) .* template rtol = 1.0e-10
-            end
-        end
-
-        # Anti-vacuity: the spectrum really does move with these parameters, so the
-        # assertions above are not comparing a constant against itself.
-        for name in AMPLITUDE_PARAMETERS
-            fid = base[name]
-            @test !isapprox(
-                forward_model(model, polarization_power, SAMPLES,
-                    merge(TARGET, base, NamedTuple{(name,)}((fid,)))).spectral_density,
-                forward_model(model, polarization_power, SAMPLES,
-                    merge(TARGET, base,
-                        NamedTuple{(name,)}((1.8 * fid,)))).spectral_density)
-        end
-    end
-end
-
-@testset "the BNS adapter marginalizes against the general likelihood" begin
-    # End-to-end on the real adapter: the marginalized model's log density must equal the
-    # numerically integrated general one. Same identity as the inference package's
-    # equivalence test, but here the multiplicative structure comes from the physics
-    # rather than from a three-line fixture.
-    model = prepared()
-    polarization_power = Float64[1.0 1.5; 2.0 2.5]
-    frequencies = [20.0, 40.0]
-    observation_time = 1.0
-
-    amplitude_prior = Uniform(100.0, 250.0)
-    grid = quadrature_grid(amplitude_prior; num_nodes = 4096)
-    # The prior declares *every* hyperparameter name, sampled or not; `fixed` pins the
-    # rest by conditioning, leaving `zpeak` as the only shape latent.
-    full_prior = (
-        H0 = Uniform(20.0, 140.0),
-        Ωm = Uniform(0.05, 0.95),
-        Ξ₀ = Uniform(0.5, 5.0),
-        Ξₙ = Uniform(0.0, 3.0),
-        γ = Uniform(0.5, 10.0),
-        κ = Uniform(0.05, 10.0),
-        zpeak = Uniform(0.05, 10.0),
-        R₀ = amplitude_prior
-    )
-    fixed = Base.structdiff(FIDUCIALS, NamedTuple{(:zpeak, :R₀)}(FIDUCIALS))
-    observed = forward_model(
-        model, polarization_power, SAMPLES, FIDUCIALS).spectral_density
-
-    # Scale the noise to the signal. An arbitrary PSD here puts ρ at 1e21, where the
-    # conditional posterior is a delta function on any grid and the identity below is
-    # testing floating-point noise rather than the marginalization. σ = 5% of the signal
-    # puts ρ in the tens, which is also the regime the marginalization exists for.
-    σ_target = 0.05 * maximum(observed)
-    eff_psd = fill(
-        σ_target * sqrt(2 * year_to_second(observation_time) *
-             frequency_bin_width(frequencies)),
-        length(frequencies))
-
-    general = gwbackground_importance_turing_model(
-        model, polarization_power, SAMPLES, bns_hyperprior(full_prior),
-        observed, frequencies, eff_psd,
-        observation_time, AnalyticInclination()) | fixed
-    # The marginalized model's prior omits `R₀` entirely -- it is pinned inside the model,
-    # not conditioned at the call site, which is the one place the two models' plumbing
-    # genuinely differs.
-    marginalized = gwbackground_amplitude_marginalized_turing_model(
-        model, polarization_power, SAMPLES,
-        bns_hyperprior_amplitude_marginalized(
-            Base.structdiff(full_prior, (; R₀ = nothing)), Val(:R₀)),
-        observed, frequencies, eff_psd, observation_time, AnalyticInclination(),
-        (; R₀ = FIDUCIALS.R₀), bns_amplitude_scalings(:R₀).amplitude_fn,
-        amplitude_prior, grid) | fixed
-
-    θ = (; zpeak = TARGET.zpeak)
-    log_integrand = [Turing.logjoint(general, merge(θ, (; R₀ = φ))) for φ in grid]
-    m = maximum(log_integrand)
-    y = exp.(log_integrand .- m)
-    reference = m + log(sum(0.5 .* (y[1:(end - 1)] .+ y[2:end]) .* diff(collect(grid))))
-
-    @test Turing.logjoint(marginalized, θ) ≈ reference rtol = 1.0e-10
 end

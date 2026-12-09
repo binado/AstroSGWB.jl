@@ -59,8 +59,8 @@ chain_path = (realpath ∘ joinpath)(@__DIR__, "..", filepath)
 chain = load_chain(chain_path)
 
 # %%
-# `parameters(chain)` now also returns the model's `:=` sites (`total_merger_rate`,
-# `importance_relative_ess`, and the amplitude statistics under a marginalized run), which
+# `parameters(chain)` now also returns the model's `:=` sites (`total_merger_rate`
+# and `importance_relative_ess`), which
 # have no fiducial value to plot a truth line against. Restrict to the hyperparameters
 # `FIDUCIALS` actually declares.
 chain_params = filter(

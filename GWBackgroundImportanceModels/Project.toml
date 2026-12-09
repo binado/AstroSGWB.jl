@@ -4,21 +4,17 @@ version = "0.1.0"
 
 [deps]
 GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
-GWDistributions = "04d2795f-0c6c-4919-9dae-19f280fe5e84"
 BackgroundCosmology = "2d447719-857e-46c1-9a42-11db63d1a3c6"
 DataInterpolations = "82cc6244-b520-54b8-b5a6-8a565e85f1d0"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
-GWBackground = {path = "../GWBackground"}
-GWBackgroundInference = {path = "../GWBackgroundInference"}
-GWDistributions = {path = "../GWDistributions"}
-BackgroundCosmology = {path = "../BackgroundCosmology"}
+# Workspace members are sourced from the repo-root Project.toml.
+BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl", rev = "134040163d90df97aeb2b6bd1b964299e562c9f6"}
 
 [compat]
 GWBackground = "0.3"
-GWDistributions = "0.2"
-BackgroundCosmology = "0.2"
+BackgroundCosmology = "0.3"
 DataInterpolations = "8.10.0"
 Enzyme = "0.13"
 Turing = "0.45"

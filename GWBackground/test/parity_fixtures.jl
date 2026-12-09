@@ -1,5 +1,5 @@
 # Shared hyperparameters and priors for inference smoke tests.
-# Catalog fixtures are materialized on demand via `parity_catalog_dir` (see `parity_test_cache.jl`).
+# Catalog fixtures are built in memory via `parity_catalog` (see `parity_test_cache.jl`).
 # Included from test files that need `PARITY_THETA` (not from `runtests.jl`).
 
 using Distributions: Uniform, product_distribution

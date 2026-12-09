@@ -5,9 +5,8 @@ using FlexiChains
 using GWBackground
 using Distributions: logpdf
 using GWBackgroundInference: gwbackground_importance_turing_model,
-                          gwbackground_amplitude_marginalized_turing_model,
-                          forward_model, quadrature_grid,
-                          AnalyticInclination, CatalogInclination
+                             forward_model,
+                             AnalyticInclination, CatalogInclination
 
 _varinfo_symbols(vi) = Set(getsym(vn) for vn in keys(vi))
 
@@ -45,14 +44,6 @@ function _signal_scale_psd(problem; σ_target = 1.0e-8)
         σ_target * sqrt(2 * year_to_second(problem.observation_time) *
              frequency_bin_width(problem.frequencies)),
         length(problem.frequencies))
-end
-
-# Independent of the package's own quadrature, so the equivalence test below checks the
-# marginalization rather than restating its implementation.
-function _log_trapezoid(log_y, x)
-    m = maximum(log_y)
-    y = exp.(log_y .- m)
-    return m + log(sum(0.5 .* (y[1:(end - 1)] .+ y[2:end]) .* diff(collect(x))))
 end
 
 @testset "Turing model smoke test with local adapter" begin
@@ -201,130 +192,4 @@ end
     # by construction; no support validation anywhere in the pipeline.
     out_of_support = _inline_model(problem; fixed = (; weight_shift = 1.0))
     @test Turing.logjoint(out_of_support, (; rate_scale = θ.rate_scale)) == -Inf
-end
-
-# --------------------------------------------------------------------------
-# Amplitude marginalization
-# --------------------------------------------------------------------------
-
-# The local adapter's rate is `1e-7 * Λ.rate_scale` and its log-weights do not read
-# `rate_scale` at all, so `rate_scale` is exactly multiplicative with f(φ) = φ -- the same
-# structure `R₀` has in the production BNS adapter, which
-# `GWBackgroundImportanceModels/test` asserts against the real forward model.
-const AMPLITUDE_NAME = :rate_scale
-const AMPLITUDE_DERIVED = (:template_merger_rate, :amplitude_mle, :template_optimal_snr,
-    :importance_relative_ess)
-
-function _marginalized_model(problem;
-        average_mode = AnalyticInclination(),
-        prior = (; weight_shift = problem.prior.weight_shift),
-        prior_model = toy_prior_model_shape_only(prior),
-        effective_psd = _signal_scale_psd(problem),
-        amplitude_prior = problem.prior.rate_scale,
-        amplitude_fiducial = (; rate_scale = problem.fiducials.rate_scale),
-        amplitude_fn = identity,
-        grid = quadrature_grid(amplitude_prior; num_nodes = 4096),
-        observed = forward_model(
-            problem.model, problem.polarization_power, problem.samples, problem.fiducials;
-            average_mode = average_mode).spectral_density)
-    return gwbackground_amplitude_marginalized_turing_model(
-        problem.model, problem.polarization_power, problem.samples, prior_model, observed,
-        problem.frequencies, effective_psd, problem.observation_time, average_mode,
-        amplitude_fiducial, amplitude_fn, amplitude_prior, grid)
-end
-
-@testset "marginalizing == numerically integrating the general model" begin
-    # The load-bearing test. If the completed square, the σ-space inner products, the
-    # `data_norm` term, or the normalizer disagree with the general likelihood by so much
-    # as an additive constant, this fails -- and a constant offset in a log density is
-    # exactly the bug that leaves the posterior looking perfectly reasonable.
-    problem = local_problem_context()
-    eff_psd = _signal_scale_psd(problem)
-    amplitude_prior = problem.prior.rate_scale
-    grid = quadrature_grid(amplitude_prior; num_nodes = 4096)
-    observed = forward_model(
-        problem.model, problem.polarization_power, problem.samples,
-        problem.fiducials).spectral_density
-
-    general = gwbackground_importance_turing_model(
-        problem.model, problem.polarization_power, problem.samples,
-        toy_prior_model(problem.prior),
-        observed, problem.frequencies, eff_psd, problem.observation_time,
-        AnalyticInclination())
-    marginalized = _marginalized_model(
-        problem; effective_psd = eff_psd, amplitude_prior, grid, observed)
-
-    θ = (; weight_shift = problem.theta.weight_shift)
-    log_integrand = [Turing.logjoint(general, merge((; rate_scale = φ), θ)) for φ in grid]
-    reference = _log_trapezoid(log_integrand, grid)
-
-    @test Turing.logjoint(marginalized, θ) ≈ reference rtol = 1.0e-10
-    # Anti-vacuity: the likelihood is doing real work at this σ, so the marginalized log
-    # density is nowhere near the bare prior.
-    @test !isapprox(Turing.logjoint(marginalized, θ),
-        logpdf(problem.prior.weight_shift,
-            θ.weight_shift); rtol = 1.0e-3)
-
-    # And it tracks θ: a second shape point integrates to its own value.
-    θ2 = (; weight_shift = 0.15)
-    reference2 = _log_trapezoid(
-        [Turing.logjoint(general, merge((; rate_scale = φ), θ2)) for φ in grid], grid)
-    @test Turing.logjoint(marginalized, θ2) ≈ reference2 rtol = 1.0e-10
-    @test !isapprox(reference, reference2)
-end
-
-@testset "the marginalized model's latents, := sites, and guards" begin
-    problem = local_problem_context()
-    model = _marginalized_model(problem)
-
-    # The amplitude parameter is pinned *inside* the model, so it is not a latent -- and
-    # it is not conditioned at the call site either, unlike every other fixed name.
-    @test _varinfo_symbols(VarInfo(model)) == Set((:weight_shift,))
-
-    θ = (; weight_shift = problem.theta.weight_shift)
-    recorded = Turing.DynamicPPL.ParamsWithStats(
-        Turing.DynamicPPL.InitFromParams(θ), model).params
-    for name in AMPLITUDE_DERIVED
-        @test haskey(recorded, @varname($name))
-        @test isfinite(recorded[@varname($name)])
-    end
-
-    # `template_merger_rate` is the rate at the *pinned fiducial amplitude*, not at any
-    # sampled φ: the model never publishes a number that reads as the physical rate.
-    template_forward = forward_model(
-        problem.model, problem.polarization_power, problem.samples,
-        merge(problem.theta, (; rate_scale = problem.fiducials.rate_scale)))
-    @test recorded[@varname(template_merger_rate)] == template_forward.rate
-
-    # ρ = √(m|m) is the template's optimal SNR, by the repo's own SNR convention.
-    obs_sec = year_to_second(problem.observation_time)
-    df = frequency_bin_width(problem.frequencies)
-    eff_psd = _signal_scale_psd(problem)
-    @test recorded[@varname(template_optimal_snr)] ≈
-          spectral_snr(template_forward.spectral_density, eff_psd, obs_sec, df)
-
-    # `observed` was synthesized at the fiducials, and θ differs only in `weight_shift`,
-    # so Â is close to but not exactly 1 -- close enough to prove it is a ratio, not a
-    # rescaled inner product.
-    @test 0.5 < recorded[@varname(amplitude_mle)] < 2.0
-
-    # Sampling and marginalizing the same parameter is silent double-counting.
-    both = _marginalized_model(problem; prior_model = toy_prior_model(problem.prior))
-    @test_throws ArgumentError VarInfo(both)
-end
-
-@testset "the marginalized model samples" begin
-    problem = local_problem_context()
-    model = _marginalized_model(problem)
-    chain = sample(
-        model,
-        Turing.NUTS(3, 0.8),
-        3;
-        progress = false,
-        chain_type = FlexiChains.VNChain,
-        initial_params = InitFromPrior()
-    )
-    @test sort(collect(Symbol.(FlexiChains.parameters(chain)))) ==
-          sort(collect((:weight_shift, AMPLITUDE_DERIVED...)))
-    @test all(isfinite, vec(Array(chain[:logjoint])))
 end

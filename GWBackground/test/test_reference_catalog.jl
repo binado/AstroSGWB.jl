@@ -1,0 +1,278 @@
+using FrequencyDomainWaveforms: TaylorF2
+using ForwardDiff
+using GWBackground:
+                    CatalogModel,
+                    FlatLCDM,
+                    FlatWCDM,
+                    OrderedUniformSourceMassPair,
+                    Reweighting,
+                    JULIAN_YEAR_SEC,
+                    ReferenceCatalog,
+                    E,
+                    hubble_distance,
+                    phinney_kernel,
+                    propagation_distance_ratio,
+                    importance_relative_ess,
+                    intensity_second_moment,
+                    luminosity_distance,
+                    relative_ess,
+                    spectral_density,
+                    total_merger_rate
+using Distributions: logpdf
+using Test
+
+const _COSMOLOGY = FlatLCDM(67.66, 0.3)
+
+function _catalog(first, second)
+    frequencies = [10.0, 20.0, 40.0, 80.0, 160.0]
+    intensity = hcat(first, second)
+    return ReferenceCatalog(;
+        frequencies,
+        intensity,
+        intrinsic = (
+            source_frame_mass_1 = [1.3, 2.5],
+            source_frame_mass_2 = [1.1, 1.4]
+        ),
+        proposal_log_prob = zeros(2),
+        reference_redshift = 0.1,
+        reference_distance = luminosity_distance(_COSMOLOGY, 0.1)
+    )
+end
+
+function _rate(redshift, Λ)
+    return fill(Λ.R₀, length(redshift))
+end
+
+function _model(catalog; log_prob = nothing, cache_second_moment = false)
+    return CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0, 80.0],
+        num_redshift_nodes = 8,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 2.0,
+        reweighting = log_prob === nothing ? nothing : Reweighting(log_prob),
+        cache_second_moment
+    )
+end
+
+const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
+
+@testset "reference catalog spectrum" begin
+    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    matched = _model(catalog)
+    spectrum = spectral_density(matched, _Λ)
+    moment = intensity_second_moment(matched, _Λ)
+    @test importance_relative_ess(matched, _Λ) ≈ 1.0
+    @test all(spectrum .> 0)
+    @test moment ≈ transpose(moment)
+    @test total_merger_rate(matched, _Λ) > 0
+    louder = merge(_Λ, (; R₀ = 200.0))
+    @test spectral_density(matched, louder) ≈ 2 .* spectrum
+    @test total_merger_rate(matched, louder) ≈ 2 * total_merger_rate(matched, _Λ)
+    farther = merge(_Λ, (; H0 = 2 * _Λ.H0))
+    @test spectral_density(matched, farther) ≈ spectrum ./ 2
+    # Ξ(0) = 1 for any Ξ₀; a nonzero Ξₙ moves Ξ away from one across the window.
+    modified = merge(_Λ, (; Ξ₀ = 2.0, Ξₙ = 1.0))
+    @test all(spectral_density(matched, modified) .< spectrum)
+    @test_throws ArgumentError CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0],
+        num_redshift_nodes = 4,
+        merger_rate = _rate,
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0
+    )
+    # Observed frequency below catalog minimum throws, as do duplicate/1-element reference frequencies.
+    @test_throws ArgumentError CatalogModel(
+        catalog;
+        frequencies = [5.0, 20.0],
+        num_redshift_nodes = 4,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 1.0
+    )
+    @test_throws ArgumentError ReferenceCatalog(;
+        frequencies = [10.0],
+        intensity = fill(1.0e-46, 1, 1),
+        intrinsic = (mass_1 = [1.4],),
+        proposal_log_prob = [0.0],
+        reference_redshift = 0.1,
+        reference_distance = 100.0
+    )
+    @test_throws ArgumentError ReferenceCatalog(;
+        frequencies = [10.0, 10.0],
+        intensity = fill(1.0e-46, 2, 1),
+        intrinsic = (mass_1 = [1.4],),
+        proposal_log_prob = [0.0],
+        reference_redshift = 0.1,
+        reference_distance = 100.0
+    )
+    @test relative_ess([-Inf, -Inf]) == 0.0
+
+    wcdm_model = CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0, 80.0],
+        num_redshift_nodes = 8,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 2.0,
+        cosmology_type = FlatWCDM
+    )
+    @test spectral_density(wcdm_model, merge(_Λ, (; w0 = -0.8))) ≉ spectrum
+
+    # Differentiating intensity_second_moment w.r.t. R₀ or H0 when target_matches_proposal = true.
+    dR0 = ForwardDiff.derivative(
+        r -> intensity_second_moment(matched, merge(_Λ, (;
+            R₀ = r)))[1, 2], _Λ.R₀)
+    @test isfinite(dR0) && !iszero(dR0)
+    dH0 = ForwardDiff.derivative(
+        h -> intensity_second_moment(matched, merge(_Λ, (;
+            H0 = h)))[1, 2], _Λ.H0)
+    @test isfinite(dH0) && !iszero(dH0)
+end
+
+@testset "a shifted mass window reweights the catalog" begin
+    masses = (source_frame_mass_1 = [1.4, 2.5], source_frame_mass_2 = [1.25, 1.4])
+    proposal = OrderedUniformSourceMassPair(; low = 1.0, high = 3.0)
+    target = OrderedUniformSourceMassPair(; low = 1.2, high = 1.7)
+    proposal_log_prob = [logpdf(proposal, [
+                             masses.source_frame_mass_1[i], masses.source_frame_mass_2[i]])
+                         for i in 1:2]
+    catalog = ReferenceCatalog(;
+        frequencies = [10.0, 20.0, 40.0, 80.0, 160.0],
+        intensity = hcat(fill(1.0e-48, 5), fill(3.0e-48, 5)),
+        intrinsic = masses,
+        proposal_log_prob,
+        reference_redshift = 0.1,
+        reference_distance = luminosity_distance(_COSMOLOGY, 0.1)
+    )
+    function log_prob(intrinsic, _)
+        return [logpdf(target, [
+                    intrinsic.source_frame_mass_1[i], intrinsic.source_frame_mass_2[i]])
+                for i in 1:2]
+    end
+    shifted = _model(catalog; log_prob)
+    @test importance_relative_ess(shifted, _Λ) ≈ 0.5
+    @test spectral_density(shifted, _Λ) ≉ spectral_density(_model(catalog), _Λ)
+end
+
+@testset "parameter-dependent importance weights are differentiable" begin
+    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    function log_prob(intrinsic, Λ)
+        return [-0.5 * ((intrinsic.source_frame_mass_1[i] - Λ.μ) / 0.4)^2
+                for i in eachindex(intrinsic.source_frame_mass_1)]
+    end
+    model = _model(catalog; log_prob)
+    spectrum_at(μ) = spectral_density(model, merge(_Λ, (; μ)))[2]
+    μ0 = 1.7
+    gradient = ForwardDiff.derivative(spectrum_at, μ0)
+    step = 1.0e-5
+    finite = (spectrum_at(μ0 + step) - spectrum_at(μ0 - step)) / (2 * step)
+    @test isfinite(gradient)
+    @test gradient ≈ finite rtol = 1.0e-4
+    moment_at(μ) = intensity_second_moment(model, merge(_Λ, (; μ)))[1, 2]
+    moment_gradient = ForwardDiff.derivative(moment_at, μ0)
+    moment_finite = (moment_at(μ0 + step) - moment_at(μ0 - step)) / (2 * step)
+    @test moment_gradient ≈ moment_finite rtol = 1.0e-4
+end
+
+@testset "ReferenceCatalog generates face-on intensity" begin
+    frequencies = range(20.0; step = 10.0, length = 8)
+    samples = (mass_1 = [30.0, 36.0], mass_2 = [25.0, 29.0], phase = [0.0, 0.1])
+    catalog = ReferenceCatalog(
+        frequencies, TaylorF2(), samples;
+        proposal_log_prob = zeros(2),
+        reference_redshift = 0.2,
+        cosmology = _COSMOLOGY
+    )
+    @test size(catalog.intensity) == (length(frequencies), 2)
+    @test catalog.reference_distance ≈ luminosity_distance(_COSMOLOGY, 0.2)
+    @test any(catalog.intensity .> 0)
+end
+
+@testset "catalog and model reject invalid input" begin
+    flat = fill(1.0e-46, 5)
+    catalog = _catalog(flat, flat)
+    # Non-finite or negative intensity.
+    @test_throws ArgumentError _catalog([flat[1:4]; NaN], flat)
+    @test_throws ArgumentError _catalog([flat[1:4]; -1.0], flat)
+    # The positional constructor validates too, so it cannot bypass the checks.
+    @test_throws ArgumentError ReferenceCatalog(
+        [10.0, 5.0], ones(2, 1), (; m = [1.0]), zeros(1), 0.1, 100.0)
+    # Observed band above the catalog band.
+    @test_throws ArgumentError CatalogModel(
+        catalog; frequencies = [20.0, 320.0], num_redshift_nodes = 4,
+        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0)
+    # A reweighted model cannot cache the Λ-independent Gram matrix.
+    @test_throws ArgumentError _model(
+        catalog; log_prob = (x, Λ) -> zeros(2), cache_second_moment = true)
+    # A wrong-length or NaN target density is an error, not a silent broadcast.
+    @test_throws DimensionMismatch spectral_density(
+        _model(catalog; log_prob = (x, Λ) -> zeros(3)), _Λ)
+    @test_throws ArgumentError spectral_density(
+        _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0]), _Λ)
+    @test_throws ArgumentError relative_ess([0.0, NaN])
+    @test isnan(relative_ess([0.0, NaN]; strict = false))
+    @test_throws ArgumentError relative_ess([0.0, Inf])
+    # A rate callable of the wrong length is caught.
+    bad_rate = CatalogModel(
+        catalog; frequencies = [20.0, 40.0], num_redshift_nodes = 4,
+        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0)
+    @test_throws DimensionMismatch spectral_density(bad_rate, _Λ)
+end
+
+@testset "Unweighted CatalogModel caches the contraction" begin
+    catalog = _catalog(fill(1.0e-46, 5), 2.0e-46 .* [1.0, 0.9, 0.7, 0.4, 0.1])
+    plain = _model(catalog)
+    cached = _model(catalog; cache_second_moment = true)
+    zero_weights = _model(catalog; log_prob = (x, Λ) -> zeros(2))
+    @test plain.reweighting === nothing
+    @test plain.cached_mean isa Vector{Float64} && plain.cached_gram === nothing
+    @test cached.cached_gram isa Matrix{Float64}
+    @test zero_weights.cached_mean === nothing && zero_weights.reweighting isa Reweighting
+    # Uniform weights and an explicit zero log-weight reweighting agree exactly.
+    @test spectral_density(plain, _Λ) ≈ spectral_density(zero_weights, _Λ) rtol = 1.0e-13
+    @test intensity_second_moment(plain, _Λ) ≈ intensity_second_moment(zero_weights, _Λ) rtol = 1.0e-12
+    @test intensity_second_moment(cached, _Λ) == intensity_second_moment(plain, _Λ)
+    @test importance_relative_ess(plain, _Λ) == 1.0
+    @test importance_relative_ess(zero_weights, _Λ) ≈ 1.0
+end
+
+@testset "propagation distance ratio and Phinney kernel" begin
+    z = [0.0, 0.5, 2.0]
+    # Without Ξ₀ the propagation is GR, so the ratio is one.
+    @test propagation_distance_ratio(z, (; H0 = 70.0)) == ones(3)
+    Λ = (; Ξ₀ = 1.5, Ξₙ = 2.0)
+    @test propagation_distance_ratio(z, Λ) ≈ 1.5 .+ (1 - 1.5) ./ (1 .+ z) .^ 2
+    # At z = 0 the ratio is exactly one for any Ξₙ.
+    @test propagation_distance_ratio([0.0], (; Ξ₀ = 1.7, Ξₙ = 3.0)) == [1.0]
+    # The kernel is the documented closed form, linear in the rate.
+    cosmology = FlatLCDM(67.66, 0.3)
+    rate = [100.0, 200.0, 50.0]
+    ratio = propagation_distance_ratio(z, Λ)
+    kernel = phinney_kernel(z, rate, ratio, cosmology, 500.0)
+    expected = [1.0e-9 / JULIAN_YEAR_SEC * 4π * hubble_distance(cosmology) * 500.0^2 *
+                rate[i] / ((1 + z[i])^3 * E(cosmology, z[i]) * ratio[i]^2) for i in 1:3]
+    @test kernel ≈ expected rtol = 1e-13
+    @test phinney_kernel(z, 2 .* rate, ratio, cosmology, 500.0) ≈ 2 .* kernel
+end
+
+@testset "log-frequency interpolation table" begin
+    reference = log.([10.0, 20.0, 40.0, 80.0])
+    query = reshape(log.([10.0, 15.0, 40.0, 80.0, 100.0]), 5, 1)
+    indices, fractions = GWBackground._precompute_log_interp(query, reference)
+    # Interior and edge points interpolate; a query above the top is flagged with index 0.
+    @test indices[:, 1] == [1, 1, 3, 3, 0]
+    @test fractions[1, 1] == 0.0
+    @test fractions[2, 1] ≈ (log(15.0) - log(10.0)) / (log(20.0) - log(10.0))
+    @test fractions[3, 1] == 0.0
+    @test fractions[4, 1] == 1.0
+    @test fractions[5, 1] == 0.0
+    # A query below the bottom clamps to the first bin rather than extrapolating.
+    below, below_fraction = GWBackground._precompute_log_interp(
+        reshape([log(5.0)], 1, 1), reference)
+    @test below[1, 1] == 1 && below_fraction[1, 1] == 0.0
+end

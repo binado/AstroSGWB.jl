@@ -5,14 +5,12 @@ Astrophysical stochastic gravitational-wave background modeling: importance
 sampling, redshift grids, and spectral-density forward models. Turing model construction lives in the
 `GWBackgroundInference` package (see the `GWBackgroundInference/` directory in the repository).
 
-The primary inference artifact is a **`waveform_catalog` v1 HDF5 file**, read by
-[`load_catalog`](@ref) into an [`SGWBCatalog`](@ref): per-sample source parameters,
-the shared frequency axis and in-band mask, and a `(nfreq, nsamples)` per-sample
-polarization-power matrix `|h_+|² + |h_×|²` reduced from the stored complex polarizations.
-Format IO lives in `PlusCross.jl`, so the same file is consumed unchanged by the
-Python `astrogwb` package.
+An [`SGWBCatalog`](@ref) is an in-memory carrier of per-sample source parameters,
+the shared frequency axis, and a `(nfreq, nsamples)` polarization-power matrix
+`|h_+|² + |h_×|²`. Production catalogs are `ReferenceCatalog`s built from
+`FrequencyDomainWaveforms`.
 
-As loaded the polarization-power matrix is referenced to the **electromagnetic** luminosity distance
+An `SGWBCatalog`'s polarization-power matrix is referenced to the **electromagnetic** luminosity distance
 (before the fiducial `(D_L/D_gw)²` factor). Call
 `GWBackgroundImportanceModels.apply_gw_distance_correction!` at the fiducial propagation before
 preparing an importance model; the log-weights carry the compensating `+2 log Ξ_fid` term
@@ -29,27 +27,50 @@ Callers define an importance adapter (or use one from `GWBackgroundImportanceMod
 fiducial hyperparameters, and a catalog sample adapter in Julia, then pass raw catalog
 `polarization_power`, restructured `samples`, and fiducials explicitly. Prepared importance models
 cache proposal log-probabilities, redshift interpolants, and rate metadata; detector
-store proposal log-probabilities, catalog redshifts, and the integration grid; detector
-state (banded `frequencies`, network [`effective_psd`](@ref), observation time) is passed
-to inference entry points as flattened arrays.
+state (banded `frequencies`, network [`effective_psd`](@ref), observation time in years) is
+passed to inference entry points as flattened arrays.
 Inference state is a flat hyperparameter `NamedTuple`. The caller-owned model contract and
 Turing integration live in `GWBackgroundInference`; this package provides the reusable physics
 and array kernels used to implement that contract.
 """
 module GWBackground
 
+using DataInterpolations: LinearInterpolation
+using Distributions
+using FastGaussQuadrature: gausslegendre
+using ForwardDiff
+using HDF5
+using LinearAlgebra
+using Random
+using TOML
+using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
+import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
 using BackgroundCosmology
+# Both packages export `luminosity_distance`. The cosmology function is the one
+# callers of this package have always received.
+import BackgroundCosmology: luminosity_distance
 
+include("redshift.jl")
+include("populations/coba.jl")
+include("populations/io.jl")
+include("constants.jl")
+include("frequency.jl")
+include("waveform.jl")
+include("spectral_density.jl")
 include("catalog/catalog.jl")
-include("catalog/io.jl")
+include("catalog/reference.jl")
 include("samples.jl")
 include("detector/psd.jl")
 include("detector/detector.jl")
+include("detector/geometry.jl")
+include("detector/antenna.jl")
 include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
-include("spectral_density.jl")
+include("likelihood.jl")
+include("inspiral.jl")
+include("simulation.jl")
 include("snr.jl")
 
 # Types
@@ -57,31 +78,78 @@ export redshift
 
 # Catalog I/O
 export SGWBCatalog,
-       load_catalog,
-       average_mode
+       average_mode,
+       ReferenceCatalog,
+       CatalogModel,
+       Reweighting,
+       phinney_kernel,
+       propagation_distance_ratio,
+       relative_ess,
+       total_merger_rate,
+       intensity_second_moment,
+       importance_relative_ess,
+       AbstractGaussianLikelihood,
+       DiagonalGaussianLikelihood,
+       DenseGaussianLikelihood,
+       mean_cross_power,
+       covariance,
+       log_likelihood,
+       amplitude_weights,
+       amplitude_estimate,
+       amplitude_variance,
+       cross_correlation_estimator,
+       InspiralBackground,
+       uniform_cumulative_mass_moment,
+       uniform_prior_mass_moments,
+       BackgroundDraw,
+       project_background,
+       simulate_background,
+       write_background,
+       read_background,
+       read_population_file,
+       BACKGROUND_FORMAT_VERSION
 
-# Detector network (ORF / PSD effective strain PSD and per-bin Gaussian scales)
+# Detector network. The overlap comes from the response tensors, so elevation and
+# arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
 export Detector,
        PowerSpectralDensity,
        default_detector_data_dir,
+       DetectorGeometry,
+       detector_geometry,
+       detector_location,
+       response_tensor,
+       antenna_pattern,
+       time_delay_from_geocenter,
+       isotropic_overlap_reduction_function,
        overlap_reduction_function,
        pairwise_overlap_reduction_function,
+       NORMALIZED_ORF_SCALE,
+       Network,
+       SkySample,
+       generalized_overlap_reduction_function,
+       load_detector,
+       select_network,
+       detector_pairs,
        effective_psd,
        gaussian_bin_scale,
+       pair_cross_power_std,
+       network_cross_power_std,
        frequency_bin_width
 
-# Cosmology
-export E,
-       LambdaCDM,
-       W0CDM,
-       W0WaCDM,
-       dark_energy_eos,
-       de_density_ratio,
+# Cosmology. Names and `(c, z)` argument order are BackgroundCosmology.jl's.
+# `distance_and_volume_grid` still returns all-sky `differential_comoving_volume`.
+export AbstractCosmology,
+       FlatLCDM,
+       FlatWCDM,
+       FlatW0WaCDM,
+       E,
+       w,
        cosmology,
-       comoving_distance,
+       comoving_radial_distance,
+       comoving_volume_element,
        luminosity_distance,
-       differential_comoving_volume,
        distance_and_volume_grid,
+       hubble_distance,
        hubble_constant_si,
        H0,
        Ωm
@@ -91,11 +159,17 @@ export madau_dickinson_source_frame_distribution,
        MadauDickinsonSourceFrame,
        source_frame_distribution,
        DEFAULT_Z_GRID,
-       Interpolated1DDistribution,
+       InterpolatedDistribution,
        normalizer
 
 # Priors
 export OrderedUniformSourceMassPair,
+       OrderedGaussianMassPair,
+       UniformAlignedSpin,
+       UniformTidal,
+       UniformCosine,
+       COBA,
+       COBA_SITES,
        AlignedSpinChiSimple,
        AbstractSourceFrame,
        RedshiftInterpolatedDistribution
@@ -112,7 +186,31 @@ export spectral_density,
        inner_product,
        spectral_snr_squared,
        spectral_snr,
-       Ωgw
+       per_bin_snr_squared,
+       Ωgw,
+       characteristic_strain,
+       characteristic_noise
+
+# Waveforms. The generators live in FrequencyDomainWaveforms; this package stores
+# the face-on intensity and the tidal-parameter hook.
+export polarization_power,
+       supports_tidal_parameters,
+       waveform_parameters
+
+# Constants and frequency grids
+export SPEED_OF_LIGHT,
+       GRAVITATIONAL_CONSTANT,
+       SOLAR_MASS,
+       SOLAR_MASS_IN_SECONDS,
+       PARSEC,
+       MEGAPARSEC,
+       ISCO_ALPHA,
+       INCLINATION_MEAN,
+       INCLINATION_RAW_SECOND_MOMENT,
+       AbstractFrequencySpacing,
+       LinearSpacing,
+       frequency_grid,
+       bin_widths
 
 # Time conversions
 export JULIAN_YEAR_SEC,

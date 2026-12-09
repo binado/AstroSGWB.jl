@@ -1,6 +1,6 @@
 using Test
 using ForwardDiff
-using BackgroundCosmology: LambdaCDM, W0CDM, W0WaCDM, luminosity_distance
+using BackgroundCosmology: FlatLCDM, FlatWCDM, FlatW0WaCDM, luminosity_distance
 using GWBackgroundImportanceModels: GR, ModifiedPropagation, propagation,
                                     gw_em_distance_ratio, log_gw_em_distance_ratio,
                                     apply_gw_distance_correction,
@@ -8,19 +8,19 @@ using GWBackgroundImportanceModels: GR, ModifiedPropagation, propagation,
 
 @testset "gw_em_distance_ratio" begin
     zs = (0.0, 0.3, 1.0, 2.5)
-    c = LambdaCDM(67.0, 0.315)
+    c = FlatLCDM(67.0, 0.315)
 
     # Ξ₀ = 1, Ξₙ = 0 is the identity, so a fake distance vector is unchanged.
     @test gw_em_distance_ratio.([0.1, 0.2], 1.0, 0.0) .* [10.0, 20.0] ≈ [10.0, 20.0]
 
     # GR propagation recovers Ξ ≡ 1, so D_gw = D_L for any background cosmology.
-    for cosmo in (LambdaCDM(67.0, 0.315), W0CDM(67.0, 0.315, -0.9),
-        W0WaCDM(67.0, 0.315, -0.9, 0.2))
+    for cosmo in (FlatLCDM(67.0, 0.315), FlatWCDM(67.0, 0.315, -0.9),
+        FlatW0WaCDM(67.0, 0.315, -0.9, 0.2))
         for z in zs
             @test gw_em_distance_ratio(z, GR()) ≈ 1.0
             @test log_gw_em_distance_ratio(z, GR()) ≈ 0.0
-            @test gw_em_distance_ratio(z, GR()) * luminosity_distance(z, cosmo) ≈
-                  luminosity_distance(z, cosmo)
+            @test gw_em_distance_ratio(z, GR()) * luminosity_distance(cosmo, z) ≈
+                  luminosity_distance(cosmo, z)
         end
     end
 
@@ -34,8 +34,8 @@ using GWBackgroundImportanceModels: GR, ModifiedPropagation, propagation,
         @test log_gw_em_distance_ratio(z, p_mod) ≈ log(Ξ)
         @test log_gw_em_distance_ratio(z, Ξ₀, Ξₙ) ≈ log(gw_em_distance_ratio(z, Ξ₀, Ξₙ))
         # GW luminosity distance is exactly Ξ(z) · D_L.
-        @test gw_em_distance_ratio(z, p_mod) * luminosity_distance(z, c) ≈
-              Ξ * luminosity_distance(z, c)
+        @test gw_em_distance_ratio(z, p_mod) * luminosity_distance(c, z) ≈
+              Ξ * luminosity_distance(c, z)
     end
 
     # Ξ₀ = 1 is the identity for any Ξₙ.

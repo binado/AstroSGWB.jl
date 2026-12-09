@@ -13,9 +13,9 @@ synthesis of `observed` from the fiducial point both go through it, so the two c
 drift apart -- a second implementation of one likelihood is a parity-bug generator, and
 `Turing.logjoint(model, θ)` already covers everything a bespoke `logposterior` did.
 
-`rate` and `weights` are returned alongside `spectral_density` because the tracked branch
-of the Turing model reports `number_of_sources` and `effective_sample_size` from them;
-callers wanting only the spectrum take `.spectral_density`.
+`rate` and `weights` are returned alongside `spectral_density` so the Turing model can record
+`total_merger_rate` and `importance_relative_ess`; callers wanting only the spectrum take
+`.spectral_density`.
 
 `average_mode` is the inclination-averaging convention of the catalog that produced
 `polarization_power` (see [`GWBackground.spectral_density`](@ref)). It must match the mode `observed` was

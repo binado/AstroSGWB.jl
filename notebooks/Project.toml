@@ -4,6 +4,7 @@ GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
 GWBackgroundInference = "17b6d0b6-80a1-4842-aa05-e7535ef3d247"
 GWBackgroundImportanceModels = "a94c092a-ff88-49c3-8bc8-0cc06a025c9e"
 AdvancedHMC = "0bf59076-c3b1-5ca4-86bd-e02cd72cde3d"
+FrequencyDomainWaveforms = "ebce0e49-e927-4bc6-bbb0-6e114e9e4884"
 GWDistributions = "04d2795f-0c6c-4919-9dae-19f280fe5e84"
 BackgroundCosmology = "2d447719-857e-46c1-9a42-11db63d1a3c6"
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"
@@ -20,17 +21,19 @@ PairPlots = "43a3c2be-4208-490b-832a-a21dcd55d7da"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 [sources]
-GWBackground = {path = "../GWBackground"}
-GWBackgroundInference = {path = "../GWBackgroundInference"}
-GWBackgroundImportanceModels = {path = "../GWBackgroundImportanceModels"}
-GWDistributions = {path = "../GWDistributions"}
-BackgroundCosmology = {path = "../BackgroundCosmology"}
+# Workspace members are sourced from the repo-root Project.toml.
+# GravitationalWaves.jl#75 (closes #73).
+GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "790f4ade68a73afd63d639f0ecd72b4c0833a659"}
+FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
+BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl", rev = "134040163d90df97aeb2b6bd1b964299e562c9f6"}
 
 [compat]
 ADTypes = "1"
 GWBackgroundImportanceModels = "0.1.0"
 CairoMakie = "0.15"
-BackgroundCosmology = "0.2"
+BackgroundCosmology = "0.3"
+GWDistributions = "0.3"
+FrequencyDomainWaveforms = "0.4"
 Distributions = "0.25.123"
 Enzyme = "0.13"
 FlexiChains = "0.6"

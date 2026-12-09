@@ -26,11 +26,6 @@ const LOCAL_OBSERVATION_TIME = 1.0
     return (; rate_scale, weight_shift)
 end
 
-@model function toy_prior_model_shape_only(prior)
-    weight_shift ~ prior.weight_shift
-    return (; weight_shift)
-end
-
 function local_problem_context()
     return (;
         model = LOCAL_MODEL,

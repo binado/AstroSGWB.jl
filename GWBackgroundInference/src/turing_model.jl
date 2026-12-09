@@ -1,17 +1,6 @@
 using Distributions: MvNormal
 using LinearAlgebra: Diagonal
 using Turing
-using Turing: DynamicPPL
-
-"""
-    _prior_model_symbols(prior_model) -> Set{Symbol}
-
-Top-level VarInfo symbols declared by a caller-owned prior `@model`. Used to reject
-double-counting an amplitude-marginalized parameter.
-"""
-function _prior_model_symbols(prior_model)
-    return Set(DynamicPPL.getsym(vn) for vn in keys(DynamicPPL.VarInfo(prior_model)))
-end
 
 """
     gwbackground_importance_turing_model(merger_rate_and_log_weights_fn, polarization_power,
@@ -79,14 +68,13 @@ introspecting a built model. Singleton instances (not `Type`s) pass through
     Sh = forward.spectral_density
 
     # O(nfreq) elementwise work -- noise next to the weight contraction.
-    obs_sec = year_to_second(observation_time)
     scale = gaussian_bin_scale(;
         effective_psd = effective_psd,
         frequencies = frequencies,
-        observation_time_sec = obs_sec)
+        observation_time = observation_time)
 
     total_merger_rate := forward.rate
-    importance_relative_ess := normalized_ess(forward.weights)
+    importance_relative_ess := normalized_ess(forward.weights; strict = false)
 
     observed ~ MvNormal(
         Sh,
@@ -95,122 +83,50 @@ introspecting a built model. Singleton instances (not `Type`s) pass through
     return nothing
 end
 
-"""
-    gwbackground_amplitude_marginalized_turing_model(merger_rate_and_log_weights_fn,
-                                                  polarization_power, samples, prior_model,
-                                                  observed, frequencies, effective_psd,
-                                                  observation_time, average_mode,
-                                                  amplitude_fiducial, amplitude_fn,
-                                                  amplitude_prior, amplitude_grid)
-        -> DynamicPPL.Model
-
-Identical to [`gwbackground_importance_turing_model`](@ref) except that one strictly
-multiplicative hyperparameter is **integrated out** of the Gaussian likelihood instead of
-being sampled. That removes the long curved amplitude--shape degeneracy NUTS handles
-worst, and it is nearly free here: the amplitude never touches the importance weights and
-`polarization_power` is a fixed catalog.
-
-The marginalized parameter is named by `amplitude_fiducial`, a **one-entry** `NamedTuple`
-such as `(; H0 = 67.66)` -- a NamedTuple rather than a `Symbol => value` pair so the name
-is a compile-time constant and the `merge` below stays type-stable. Its value is the
-reference ``\\varphi_\\mathrm{fid}`` that defines the template. `amplitude_fn` is the
-absolute scaling ``f = g_R g_F``, `amplitude_prior` the prior ``\\pi(\\varphi)``, and
-`amplitude_grid` the quadrature nodes (see [`quadrature_grid`](@ref)). For the canonical
-BNS adapter these come from `GWBackgroundImportanceModels.bns_amplitude_scalings`.
-
-Unlike every other fixed hyperparameter, the amplitude parameter is pinned **inside the
-model** (`merge(Λ, amplitude_fiducial)`), not by conditioning at the call site — the model
-needs the template spectrum at the fiducial to define the amplitude ratio at all. It must
-therefore *not* also appear in `prior_model`, which would be silent double-counting; that is an
-`ArgumentError` at the first evaluation.
-
-Recorded as `:=` sites: `template_merger_rate`, `amplitude_mle`, `template_optimal_snr`,
-`importance_relative_ess`. `template_merger_rate` is the rate at the pinned fiducial
-amplitude -- the model never publishes a number that would be mistaken for the physical
-merger rate at an unmarginalized ``\\varphi``; [`reconstruct_amplitude`](@ref) recovers
-that in post-processing, along with ``\\varphi`` itself, from `amplitude_mle` and
-`template_optimal_snr`. Those two are carried rather than the raw inner products because
-they are better conditioned, directly interpretable (``\\sigma_A = 1/\\rho``), and
-invertible by multiplication alone: ``(m|m) = \\rho^2`` and ``(d|m) = \\hat A \\rho^2``.
-
-There is no `observed ~` site: the likelihood enters through `@addlogprob!` as
-
-    log p(d | Â, θ) + log Z,
-
-the Gaussian log-likelihood at the MLE amplitude plus the conditional's log normalizer.
-`data_norm` is kept in that expression even though it is θ-independent, so the absolute
-log density matches [`gwbackground_importance_turing_model`](@ref) exactly rather than up to
-a constant.
-
-The three σ-space contractions go through [`GWBackground.inner_product`](@ref), which already
-carries the `2 T Δf` prefactor that makes it consistent with
-[`GWBackground.gaussian_bin_scale`](@ref); a PSD-space contraction would make ``\\rho^2`` too
-small by `2T`.
-"""
-@model function gwbackground_amplitude_marginalized_turing_model(
-        merger_rate_and_log_weights_fn,
-        polarization_power::AbstractMatrix{<:Real},
-        samples::NamedTuple,
-        prior_model,
-        observed::AbstractVector{<:Real},
-        frequencies::AbstractVector{<:Real},
-        effective_psd::AbstractVector{<:Real},
-        observation_time::Real,
-        average_mode::AbstractAverageMode,
-        amplitude_fiducial::NamedTuple,
-        amplitude_fn,
-        amplitude_prior::Distributions.ContinuousUnivariateDistribution,
-        amplitude_grid::AbstractVector{<:Real}
+function _score_catalog_likelihood(
+        likelihood::GWBackground.DiagonalGaussianLikelihood,
+        forward
 )
-    # Sampling and marginalizing the same parameter double-counts it with no visible
-    # symptom, so it is rejected on the first evaluation rather than silently tolerated.
-    amp_name = first(keys(amplitude_fiducial))
-    amp_name in _prior_model_symbols(prior_model) && throw(ArgumentError(
-        "$(repr(amp_name)) is marginalized analytically and " *
-        "cannot also be sampled; remove it from `prior_model`",
-    ))
+    return GWBackground._diagonal_log_likelihood_from_spectrum(
+        likelihood, forward.spectral_density)
+end
 
+function _score_catalog_likelihood(
+        likelihood::GWBackground.DenseGaussianLikelihood,
+        forward
+)
+    return GWBackground._dense_log_likelihood_from_moments(
+        likelihood, forward.spectral_density, forward.intensity_second_moment)
+end
+
+"""
+    gwbackground_turing_model(likelihood::GWBackground.AbstractGaussianLikelihood, prior_model)
+
+Scores [`log_likelihood`](@ref) of a diagonal or dense pair-spectrum likelihood. `prior_model`
+declares every hyperparameter the spectral model reads. Conditioning still fixes one:
+`model | (; R₀ = fiducials.R₀)`. When `likelihood.model` is a [`CatalogModel`](@ref),
+the forward pass runs once and records `total_merger_rate` and `importance_relative_ess` as
+`:=` sites.
+"""
+@model function gwbackground_turing_model(
+        likelihood::GWBackground.AbstractGaussianLikelihood,
+        prior_model
+)
     Λ ~ to_submodel(prior_model, false)
-    # The amplitude parameter is pinned here, inside the model: what the callable returns
-    # is the *template* m(θ), and the marginalized amplitude is the ratio to it.
-    Λ_template = merge(Λ, amplitude_fiducial)
-    forward = forward_model(merger_rate_and_log_weights_fn, polarization_power, samples,
-        Λ_template; average_mode)
-    m = forward.spectral_density
-
-    df = frequency_bin_width(frequencies)
-    obs_sec = year_to_second(observation_time)
-    scale = gaussian_bin_scale(;
-        effective_psd = effective_psd,
-        frequencies = frequencies,
-        observation_time_sec = obs_sec)
-
-    template_norm = inner_product(m, m, effective_psd, obs_sec, df)
-    data_template = inner_product(observed, m, effective_psd, obs_sec, df)
-    data_norm = inner_product(observed, observed, effective_psd, obs_sec, df)
-
-    template_merger_rate := forward.rate
-    amplitude_mle := data_template / template_norm
-    template_optimal_snr := sqrt(template_norm)
-    importance_relative_ess := normalized_ess(forward.weights)
-
-    conditional = AmplitudeConditional(
-        amplitude_mle,
-        template_optimal_snr;
-        amplitude_fn = amplitude_fn,
-        prior = amplitude_prior,
-        fiducial = only(amplitude_fiducial),
-        grid = amplitude_grid
-    )
-
-    # log p(d | Â, θ) = normalization - ½ χ²(Â, θ) with χ²(Â, θ) = (d|d) - Â (d|m), the
-    # completed square. Reuses `amplitude_mle` and `data_template` instead of re-forming
-    # the (nfreq,) residual d - Â m through a second Gaussian evaluation.
-    normalization = -sum(log.(scale) .+ 0.5 * log(2π))
-    log_likelihood_at_mle = normalization -
-                            0.5 * (data_norm - amplitude_mle * data_template)
-    # The marginalization factor *is* the normalizing constant of the conditional that
-    # `reconstruct_amplitude` later samples.
-    Turing.@addlogprob! (log_likelihood_at_mle + log_normalizer(conditional))
+    if likelihood.model isa GWBackground.CatalogModel
+        # `strict = false`: a NaN/`+Inf` importance weight at a wild NUTS proposal must
+        # reject that point (non-finite score -> `-Inf` below), not abort the chain.
+        forward = GWBackground._catalog_forward(
+            likelihood.model, Λ;
+            need_second_moment = Val(likelihood isa GWBackground.DenseGaussianLikelihood),
+            strict = false
+        )
+        total_merger_rate := forward.total_merger_rate
+        importance_relative_ess := forward.importance_relative_ess
+        score = _score_catalog_likelihood(likelihood, forward)
+        Turing.@addlogprob! isnan(score) ? oftype(score, -Inf) : score
+    else
+        Turing.@addlogprob! GWBackground.log_likelihood(likelihood, Λ)
+    end
     return nothing
 end
