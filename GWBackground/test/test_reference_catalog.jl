@@ -118,9 +118,33 @@ const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
         merger_rate = _rate,
         minimum_redshift = 0.1,
         maximum_redshift = 2.0,
-        cosmology_type = FlatWCDM
+        cosmology = FlatWCDM
     )
     @test spectral_density(wcdm_model, merge(_Λ, (; w0 = -0.8))) ≉ spectrum
+
+    # A callable reparametrises the cosmology; a type is built from `Λ` without dynamic
+    # dispatch, and a callable that does not return a cosmology is rejected.
+    reduced = CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0, 80.0],
+        num_redshift_nodes = 8,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 2.0,
+        cosmology = Λ -> FlatLCDM(100 * Λ.h, Λ.Ωm)
+    )
+    @test spectral_density(reduced, (; h = _Λ.H0 / 100, Ωm = _Λ.Ωm, R₀ = _Λ.R₀)) ≈ spectrum
+    @inferred spectral_density(matched, _Λ)
+    not_a_cosmology = CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0],
+        num_redshift_nodes = 4,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 1.0,
+        cosmology = Λ -> Λ.H0
+    )
+    @test_throws TypeError spectral_density(not_a_cosmology, _Λ)
 
     # Differentiating intensity_second_moment w.r.t. R₀ or H0 when target_matches_proposal = true.
     dR0 = ForwardDiff.derivative(

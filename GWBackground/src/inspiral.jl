@@ -127,14 +127,15 @@ end
 """
     InspiralBackground(merger_rate; frequencies, minimum_redshift, maximum_redshift,
         minimum_component_mass, maximum_component_mass, alpha=ISCO_ALPHA,
-        redshift_quadrature_order=64, cosmology_type=FlatLCDM)
+        redshift_quadrature_order=64, cosmology=FlatLCDM)
 
 Closed-form inspiral spectrum for a uniform ordered component-mass population on
 `frequencies`. `merger_rate(z, Λ)` returns the source-frame rate density at one redshift,
-in Gpc⁻³ yr⁻¹.
+in Gpc⁻³ yr⁻¹. `cosmology(Λ)` returns the cosmology, as for [`CatalogModel`](@ref).
 """
-struct InspiralBackground{C <: AbstractCosmology, F} <: AbstractBackgroundModel
+struct InspiralBackground{K, F} <: AbstractBackgroundModel
     merger_rate::F
+    cosmology::K
     frequencies::Vector{Float64}
     redshift::Vector{Float64}
     redshift_weights::Vector{Float64}
@@ -150,8 +151,8 @@ function InspiralBackground(
         maximum_component_mass::Real,
         alpha::Real = ISCO_ALPHA,
         redshift_quadrature_order::Integer = 64,
-        cosmology_type::Type{C} = FlatLCDM
-    ) where {C <: AbstractCosmology}
+        cosmology = FlatLCDM
+    )
     freq_vec = Float64.(collect(frequencies))
     !isempty(freq_vec) && all(>(0), freq_vec) ||
         throw(ArgumentError("frequencies must be non-empty and positive"))
@@ -172,8 +173,9 @@ function InspiralBackground(
             cutoff; minimum_component_mass, maximum_component_mass
         )
     )
-    return InspiralBackground{C, typeof(merger_rate)}(
-        merger_rate, freq_vec, redshift, weights, moments
+    cosmology_map = _cosmology_map(cosmology)
+    return InspiralBackground{typeof(cosmology_map), typeof(merger_rate)}(
+        merger_rate, cosmology_map, freq_vec, redshift, weights, moments
     )
 end
 
@@ -184,11 +186,8 @@ One-sided strain spectral density in Hz⁻¹,
 
 `S_h(f) = C_astro / H0_si * f^(-7/3) * Σ_a w_a R(z_a) / (E(z_a) (1+z_a)^(4/3)) * C(U_fa)`.
 """
-function spectral_density(
-        model::InspiralBackground{C},
-        Λ::NamedTuple
-    ) where {C <: AbstractCosmology}
-    cosmo = cosmology(C, Λ)
+function spectral_density(model::InspiralBackground, Λ::NamedTuple)
+    cosmo = _cosmology(model, Λ)
     rate = _merger_rate(model, Λ)
     integrand = [
         model.redshift_weights[node] * rate[node] /
@@ -196,6 +195,6 @@ function spectral_density(
             for node in eachindex(model.redshift)
     ]
     contracted = model.moments * integrand
-    coefficient = _ASTROPHYSICAL_STRAIN_COEFFICIENT / hubble_constant_si(Λ.H0)
+    coefficient = _ASTROPHYSICAL_STRAIN_COEFFICIENT / hubble_constant_si(H0(cosmo))
     return coefficient .* model.frequencies .^ (-7 / 3) .* contracted
 end

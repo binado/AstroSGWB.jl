@@ -257,11 +257,14 @@ _resolve(weighting::Reweighting, ::Matrix{Float64}) = weighting
 
 """
     CatalogModel(catalog; frequencies, num_redshift_nodes, merger_rate, minimum_redshift,
-        maximum_redshift, weighting = UniformWeights(), cosmology_type = FlatLCDM)
+        maximum_redshift, weighting = UniformWeights(), cosmology = FlatLCDM)
 
 Spectral density of a [`ReferenceCatalog`](@ref) on an observed frequency grid.
 `merger_rate(z, Λ)` returns the source-frame rate density at one redshift, in
 Gpc⁻³ yr⁻¹. `weighting` is an [`AbstractWeighting`](@ref) that selects the target population.
+`cosmology(Λ)` returns the `AbstractCosmology` at a hyperparameter point: a cosmology type
+builds itself from the matching fields of `Λ` (`FlatWCDM` reads `H0`, `Ωm`, `w0`), and any
+other callable reparametrises, e.g. `Λ -> FlatLCDM(100 * Λ.h, Λ.Ωm)`.
 
 The catalog is face-on, so the spectrum applies the `2/5` inclination average itself.
 Observed frequencies must lie inside the catalog band. At redshift `z` the catalog is
@@ -273,7 +276,7 @@ The redshift window must start at or above `catalog.reference_redshift`: sources
 are not integrated, so the spectrum and `total_merger_rate` would omit the local volume.
 Build the catalog at the lower edge of the window to include it.
 """
-struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W <: AbstractWeighting} <:
+struct CatalogModel{K, S <: NamedTuple, R, W <: AbstractWeighting} <:
     AbstractBackgroundModel
     intensity::Matrix{Float64}
     intrinsic::S
@@ -285,14 +288,15 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W <: AbstractWei
     redshift_weights::Vector{Float64}
     reference_distance::Float64
     merger_rate::R
+    cosmology::K
     weighting::W
-    function CatalogModel{C}(
+    function CatalogModel(
             intensity::Matrix{Float64}, intrinsic::S, proposal_log_prob::Vector{Float64},
             interp_index::Matrix{Int}, interp_fraction::Matrix{Float64},
             amplitude::Vector{Float64}, redshift::Vector{Float64},
             redshift_weights::Vector{Float64}, reference_distance::Float64,
-            merger_rate::R, weighting::AbstractWeighting
-        ) where {C <: AbstractCosmology, S <: NamedTuple, R}
+            merger_rate::R, cosmology::K, weighting::AbstractWeighting
+        ) where {K, S <: NamedTuple, R}
         nsource = size(intensity, 2)
         nfreq, nnode = size(interp_index)
         length(proposal_log_prob) == nsource || throw(
@@ -314,10 +318,10 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W <: AbstractWei
         reference_distance > 0 ||
             throw(ArgumentError("reference_distance must be positive"))
         resolved = _resolve(weighting, intensity)
-        return new{C, S, R, typeof(resolved)}(
+        return new{K, S, R, typeof(resolved)}(
             intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
             amplitude, redshift, redshift_weights, reference_distance, merger_rate,
-            resolved
+            cosmology, resolved
         )
     end
 end
@@ -330,8 +334,8 @@ function CatalogModel(
         minimum_redshift::Real,
         maximum_redshift::Real,
         weighting::AbstractWeighting = UniformWeights(),
-        cosmology_type::Type{C} = FlatLCDM
-    ) where {C <: AbstractCosmology}
+        cosmology = FlatLCDM
+    )
     minimum_redshift >= catalog.reference_redshift || throw(
         ArgumentError(
             "the window's lower edge is below the catalog reference redshift"
@@ -357,7 +361,7 @@ function CatalogModel(
     query = log.(observed) .+ log.(scale)'
     log_ref = log.(catalog.frequencies)
     interp_index, interp_fraction = _precompute_log_interp(query, log_ref)
-    return CatalogModel{C}(
+    return CatalogModel(
         catalog.intensity,
         catalog.intrinsic,
         catalog.proposal_log_prob,
@@ -368,6 +372,7 @@ function CatalogModel(
         weights,
         catalog.reference_distance,
         merger_rate,
+        _cosmology_map(cosmology),
         weighting
     )
 end
@@ -402,10 +407,6 @@ _importance(model::CatalogModel, Λ::NamedTuple; strict::Bool = true) =
 _relative_ess(::_UniformContraction, _; strict::Bool = true) = 1.0
 _relative_ess(::Reweighting, log_weights; strict::Bool = true) =
     relative_ess(log_weights; strict)
-
-function _cosmology(::CatalogModel{C}, Λ::NamedTuple) where {C <: AbstractCosmology}
-    return cosmology(C, Λ)
-end
 
 function _phinney_kernel_weights(
         model::CatalogModel,

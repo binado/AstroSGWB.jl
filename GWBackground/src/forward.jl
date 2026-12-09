@@ -19,6 +19,16 @@ struct ForwardPass{S <: AbstractVector, M <: Union{Nothing, AbstractMatrix}, D <
     derived::D
 end
 
+# A model's `cosmology` maps `Λ` to an `AbstractCosmology`. A cosmology type is shorthand for
+# building that type from `Λ`; `Fix1` keeps the type in the callable's type parameters, so
+# the call stays type-stable (a bare `FlatLCDM` field would be a `UnionAll`).
+_cosmology_map(C::Type{<:AbstractCosmology}) = Base.Fix1(cosmology, C)
+_cosmology_map(f) = f
+
+# The assertion rejects a callable that does not return a cosmology.
+_cosmology(model::AbstractBackgroundModel, Λ::NamedTuple) =
+    model.cosmology(Λ)::AbstractCosmology
+
 # `merger_rate(z, Λ)` on every redshift node of a model. The rate is a scalar per node; the
 # assertion rejects a vector-valued callable here rather than as a broadcasting error later.
 _merger_rate(model::AbstractBackgroundModel, Λ::NamedTuple) =
