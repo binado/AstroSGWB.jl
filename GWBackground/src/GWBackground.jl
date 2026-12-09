@@ -46,6 +46,7 @@ using BackgroundCosmology
 import BackgroundCosmology: luminosity_distance
 
 include("shims/gwdistributions.jl")
+include("populations/coba.jl")
 include("constants.jl")
 include("frequency.jl")
 include("catalog/catalog.jl")
@@ -102,7 +103,14 @@ export madau_dickinson_source_frame_distribution,
        normalizer
 
 # Priors
-export OrderedUniformSourceMassPair,
+export OrderedUniformMassPair,
+       OrderedGaussianMassPair,
+       AbstractMassPair,
+       UniformAlignedSpin,
+       UniformTidal,
+       UniformCosine,
+       COBA,
+       COBA_SITES,
        AlignedSpinChiSimple,
        AbstractSourceFrame,
        RedshiftInterpolatedDistribution

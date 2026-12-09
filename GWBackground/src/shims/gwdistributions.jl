@@ -106,84 +106,183 @@ function Random.rand(rng::AbstractRNG, d::RedshiftInterpolatedDistribution)
     return rand(rng, d.dist)
 end
 
-const BNS_MASS_LOW = 1.1
-const BNS_MASS_HIGH = 2.5
+"""Ordered component-mass law. Subtypes are length-2 distributions with `m1 >= m2`."""
+abstract type AbstractMassPair <: ContinuousMultivariateDistribution end
 
 """
-    OrderedUniformSourceMassPair(; low = 1.1, high = 2.5)
+    OrderedUniformMassPair(; minimum_mass, mass_width)
 
-Joint distribution of an ordered pair drawn i.i.d. from `Uniform(low, high)`, stored
-`(m1, m2)` with `m1 >= m2`. On support the log density is `log(2) - 2 log(high - low)`.
+Joint of an ordered pair of i.i.d. uniforms on `[minimum_mass, minimum_mass + mass_width]`.
+On support the log density is `log(2) - 2 log(mass_width)`.
 """
-struct OrderedUniformSourceMassPair{T <: Real} <: ContinuousMultivariateDistribution
-    low::T
-    high::T
+struct OrderedUniformMassPair{T <: Real} <: AbstractMassPair
+    minimum_mass::T
+    mass_width::T
 end
 
-function OrderedUniformSourceMassPair(;
-        low::Real = BNS_MASS_LOW,
-        high::Real = BNS_MASS_HIGH
-)
-    low < high || throw(ArgumentError("low must be smaller than high"))
-    T = promote_type(typeof(low), typeof(high))
-    return OrderedUniformSourceMassPair(T(low), T(high))
+function OrderedUniformMassPair(; minimum_mass::Real, mass_width::Real)
+    mass_width > 0 || throw(ArgumentError("mass_width must be positive"))
+    T = promote_type(typeof(minimum_mass), typeof(mass_width))
+    return OrderedUniformMassPair(T(minimum_mass), T(mass_width))
 end
 
-Base.length(::OrderedUniformSourceMassPair) = 2
-Base.size(::OrderedUniformSourceMassPair) = (2,)
-Base.eltype(::Type{<:OrderedUniformSourceMassPair{T}}) where {T} = T
-Base.eltype(d::OrderedUniformSourceMassPair) = typeof(d.low)
+Base.length(::OrderedUniformMassPair) = 2
+Base.size(::OrderedUniformMassPair) = (2,)
+Base.eltype(::Type{<:OrderedUniformMassPair{T}}) where {T} = T
+Base.eltype(d::OrderedUniformMassPair) = typeof(d.minimum_mass)
 
-function Distributions.insupport(d::OrderedUniformSourceMassPair, value::NTuple{2, <:Real})
+function Distributions.insupport(d::OrderedUniformMassPair, value::NTuple{2, <:Real})
     m1, m2 = value
-    return m1 >= m2 && m2 >= d.low && m1 <= d.high
+    high = d.minimum_mass + d.mass_width
+    return m1 >= m2 && m2 >= d.minimum_mass && m1 <= high
 end
 
-function Distributions.insupport(
-        d::OrderedUniformSourceMassPair,
-        value::AbstractVector{<:Real}
-)
+function Distributions.insupport(d::OrderedUniformMassPair, value::AbstractVector{<:Real})
     length(value) == 2 || return false
     return insupport(d, (value[1], value[2]))
 end
 
-function Distributions.logpdf(d::OrderedUniformSourceMassPair, value::NTuple{2, <:Real})
+function Distributions.logpdf(d::OrderedUniformMassPair, value::NTuple{2, <:Real})
     insupport(d, value) || return -Inf
-    T = typeof(d.low)
-    return log(T(2)) - T(2) * log(d.high - d.low)
+    T = typeof(d.mass_width)
+    return log(T(2)) - T(2) * log(d.mass_width)
 end
 
-function Distributions._logpdf(
-        d::OrderedUniformSourceMassPair,
-        x::AbstractVector{<:Real}
-)
+function Distributions._logpdf(d::OrderedUniformMassPair, x::AbstractVector{<:Real})
     return logpdf(d, (x[1], x[2]))
 end
 
-function Random.rand(rng::AbstractRNG, d::OrderedUniformSourceMassPair)
-    T = typeof(d.low)
-    span = d.high - d.low
-    x = d.low + span * rand(rng, T)
-    y = d.low + span * rand(rng, T)
-    return x >= y ? [x, y] : [y, x]
+function Random.rand(rng::AbstractRNG, d::OrderedUniformMassPair)
+    T = typeof(d.minimum_mass)
+    m1 = rand(rng, MaxOfTwoUniforms(d.minimum_mass, d.mass_width))
+    m2 = d.minimum_mass + (m1 - d.minimum_mass) * rand(rng, T)
+    return [m1, m2]
 end
 
-function Distributions._rand!(
-        rng::AbstractRNG,
-        d::OrderedUniformSourceMassPair,
-        x::AbstractVector{<:Real}
-)
+function Distributions._rand!(rng::AbstractRNG, d::OrderedUniformMassPair, x::AbstractVector{<:Real})
     length(x) == 2 || throw(ArgumentError("ordered mass pair expects length-2 output"))
-    T = typeof(d.low)
-    span = d.high - d.low
-    a = d.low + span * rand(rng, T)
-    b = d.low + span * rand(rng, T)
-    if a >= b
-        x[1] = a
-        x[2] = b
-    else
-        x[1] = b
-        x[2] = a
-    end
+    drawn = rand(rng, d)
+    x[1] = drawn[1]
+    x[2] = drawn[2]
     return x
+end
+
+"""
+    OrderedGaussianMassPair(; mass_mean, mass_sigma)
+
+Joint `2 φ(m1) φ(m2)` on `m1 >= m2`, with each component `Normal(mass_mean, mass_sigma)`.
+The primary marginal is [`MaxOfTwoNormals`](@ref); the secondary is that normal truncated above by `m1`.
+"""
+struct OrderedGaussianMassPair{T <: Real} <: AbstractMassPair
+    mass_mean::T
+    mass_sigma::T
+end
+
+function OrderedGaussianMassPair(; mass_mean::Real, mass_sigma::Real)
+    mass_sigma > 0 || throw(ArgumentError("mass_sigma must be positive"))
+    T = promote_type(typeof(mass_mean), typeof(mass_sigma))
+    return OrderedGaussianMassPair(T(mass_mean), T(mass_sigma))
+end
+
+Base.length(::OrderedGaussianMassPair) = 2
+Base.size(::OrderedGaussianMassPair) = (2,)
+Base.eltype(::Type{<:OrderedGaussianMassPair{T}}) where {T} = T
+Base.eltype(d::OrderedGaussianMassPair) = typeof(d.mass_mean)
+
+function Distributions.insupport(d::OrderedGaussianMassPair, value::NTuple{2, <:Real})
+    m1, m2 = value
+    return isfinite(m1) && isfinite(m2) && m1 >= m2
+end
+
+function Distributions.insupport(d::OrderedGaussianMassPair, value::AbstractVector{<:Real})
+    length(value) == 2 || return false
+    return insupport(d, (value[1], value[2]))
+end
+
+function Distributions.logpdf(d::OrderedGaussianMassPair, value::NTuple{2, <:Real})
+    insupport(d, value) || return -Inf
+    m1, m2 = value
+    component = Normal(d.mass_mean, d.mass_sigma)
+    return log(2) + logpdf(component, m1) + logpdf(component, m2)
+end
+
+function Distributions._logpdf(d::OrderedGaussianMassPair, x::AbstractVector{<:Real})
+    return logpdf(d, (x[1], x[2]))
+end
+
+function Random.rand(rng::AbstractRNG, d::OrderedGaussianMassPair)
+    component = Normal(d.mass_mean, d.mass_sigma)
+    m1 = rand(rng, MaxOfTwoNormals(d.mass_mean, d.mass_sigma))
+    m2 = rand(rng, Truncated(component, -Inf, m1))
+    return [m1, m2]
+end
+
+function Distributions._rand!(rng::AbstractRNG, d::OrderedGaussianMassPair, x::AbstractVector{<:Real})
+    length(x) == 2 || throw(ArgumentError("ordered mass pair expects length-2 output"))
+    drawn = rand(rng, d)
+    x[1] = drawn[1]
+    x[2] = drawn[2]
+    return x
+end
+
+"""
+    UniformAlignedSpin(; maximum = 0.05)
+
+Aligned spin `Uniform(-maximum, maximum)`. This is not `AlignedSpinChiSimple`.
+"""
+struct UniformAlignedSpin{T <: Real} <: ContinuousUnivariateDistribution
+    maximum::T
+end
+
+function UniformAlignedSpin(; maximum::Real = 0.05)
+    maximum > 0 || throw(ArgumentError("maximum must be positive"))
+    return UniformAlignedSpin(maximum)
+end
+
+Base.minimum(d::UniformAlignedSpin) = -d.maximum
+Base.maximum(d::UniformAlignedSpin) = d.maximum
+Base.eltype(::Type{<:UniformAlignedSpin{T}}) where {T} = T
+
+function Distributions.insupport(d::UniformAlignedSpin, value::Real)
+    return -d.maximum <= value <= d.maximum
+end
+
+function Distributions.logpdf(d::UniformAlignedSpin, value::Real)
+    insupport(d, value) || return -Inf
+    return -log(2 * d.maximum)
+end
+
+function Random.rand(rng::AbstractRNG, d::UniformAlignedSpin)
+    return -d.maximum + 2 * d.maximum * rand(rng)
+end
+
+"""
+    UniformTidal(; maximum = 2000)
+
+Tidal deformability `Uniform(0, maximum)`.
+"""
+struct UniformTidal{T <: Real} <: ContinuousUnivariateDistribution
+    maximum::T
+end
+
+function UniformTidal(; maximum::Real = 2000.0)
+    maximum > 0 || throw(ArgumentError("maximum must be positive"))
+    return UniformTidal(maximum)
+end
+
+Base.minimum(::UniformTidal) = 0.0
+Base.maximum(d::UniformTidal) = d.maximum
+Base.eltype(::Type{<:UniformTidal{T}}) where {T} = T
+
+function Distributions.insupport(d::UniformTidal, value::Real)
+    return 0 <= value <= d.maximum
+end
+
+function Distributions.logpdf(d::UniformTidal, value::Real)
+    insupport(d, value) || return -Inf
+    return -log(d.maximum)
+end
+
+function Random.rand(rng::AbstractRNG, d::UniformTidal)
+    return d.maximum * rand(rng)
 end
