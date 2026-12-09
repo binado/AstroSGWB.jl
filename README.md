@@ -69,7 +69,7 @@ just pluto
 julia --project=notebooks -e 'using Pkg; Pkg.instantiate(); using Pluto; Pluto.run(notebook="notebooks/mcmc.jl")'
 ```
 
-Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebook's configuration cell. The catalog it builds is a placeholder toy; replace it before drawing physical conclusions.
+Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebook's configuration cell. It builds a 700k-source `COBA` catalog (uniform BNS masses) with `IMRPhenomXAS` waveforms on a 5–200 Hz grid and a constant merger rate `R₀`; swap in a redshift-dependent rate for physical conclusions.
 
 ### No headless runner
 
@@ -81,7 +81,7 @@ Notebooks live under [`notebooks/`](notebooks/) as Pluto (`.jl` with Pluto cell 
 
 | Notebook | Purpose |
 |----------|---------|
-| [`notebooks/mcmc.jl`](notebooks/mcmc.jl) | **Canonical** end-to-end `CatalogModel` build (placeholder toy catalog), Ω_GW plot, Turing NUTS, netCDF chain save. |
+| [`notebooks/mcmc.jl`](notebooks/mcmc.jl) | **Canonical** end-to-end `CatalogModel` build (700k-source COBA + IMRPhenomXAS catalog), Ω_GW plot, Turing NUTS, netCDF chain save. |
 | [`notebooks/plots.jl`](notebooks/plots.jl) | MCMC diagnostics and figures from saved chains (`FlexiChains`, `PairPlots`, `CairoMakie`). |
 
 ### Setup

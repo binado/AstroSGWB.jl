@@ -12,8 +12,8 @@ In this notebook, we perform Bayesian inference on the cosmological and astrophy
 
 This notebook is the only MCMC entry point and reads no configuration file: every setting lives in the configuration cell below.
 
-!!! warning "Placeholder catalog"
-    The reference catalog built below is a two-source toy with a flat intensity, there so the notebook runs end to end. Replace its `intensity` (for example with `polarization_power` from a `FrequencyDomainWaveforms` generator, via the `ReferenceCatalog(frequencies, generator, samples; ...)` constructor) before drawing physical conclusions.
+!!! note "Catalog"
+    The reference catalog is 700k face-on BNS-like sources drawn from `COBA` with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are not forwarded: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent `merger_rate(redshift, Λ)` for a physical population.
 """
 
 # ╔═╡ 9a4b3c2d-5f6e-4b7a-8c1d-2e3f4a5b6c7d
@@ -68,6 +68,13 @@ begin
     Random.seed!(seed)
 
     local_merger_rate = 161.0 # Matches COBA simulations
+
+    # Reference catalog: COBA source-frame population, IMRPhenomXAS waveforms.
+    num_sources = 700_000
+    catalog_frequencies = range(5.0, 200.0; step = 0.5)
+    source_mass_range = (low = 1.0, high = 2.5) # uniform ordered pair, solar masses
+    reference_redshift = 0.05
+    maximum_redshift = 4.0
     observation_time = 1.0
 
     output_dir = joinpath(_repo_root, "chains")
@@ -105,18 +112,29 @@ begin
     end
 
     @info "building reference catalog" detectors = join((d.name for d in detectors), ",")
-    # Face-on intensities on a linear grid. Replace `intensity` with
-    # `polarization_power` from a FrequencyDomainWaveforms generator for a real catalog.
+    # Observed band. The catalog band must cover it redshifted over the window; the
+    # tail beyond `catalog_frequencies` (high z) truncates to zero by design.
     frequencies = range(20.0; step = 4.0, length = 16)
-    reference_redshift = 0.05
-    reference = ReferenceCatalog(;
-        frequencies,
-        intensity = fill(1.0e-46, length(frequencies), 2),
-        intrinsic = (mass_1 = [1.4, 1.4], mass_2 = [1.2, 1.3]),
-        proposal_log_prob = zeros(2),
+    fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
+    population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
+    draws = rand(Random.default_rng(), population, num_sources)
+    # `ReferenceCatalog` wants detector-frame masses at `reference_redshift` and bilby
+    # aligned spins. COBA tides and inclination are dropped (no tides; face-on catalog).
+    samples = (
+        mass_1 = (1 + reference_redshift) .* draws.source_frame_mass_1,
+        mass_2 = (1 + reference_redshift) .* draws.source_frame_mass_2,
+        a_1 = abs.(draws.spin_1z),
+        a_2 = abs.(draws.spin_2z),
+        tilt_1 = ifelse.(draws.spin_1z .>= 0, 0.0, π),
+        tilt_2 = ifelse.(draws.spin_2z .>= 0, 0.0, π)
+    )
+    generator = IMRPhenomXAS(;
+        minimum_frequency = first(catalog_frequencies), reference_frequency = 50.0)
+    reference = ReferenceCatalog(
+        catalog_frequencies, generator, samples;
+        proposal_log_prob = zeros(num_sources),
         reference_redshift,
-        reference_distance = luminosity_distance(
-            FlatLCDM(fiducials.H0, fiducials.Ωm), reference_redshift)
+        cosmology = fiducial_cosmology
     )
     model = CatalogModel(
         reference;
@@ -124,7 +142,7 @@ begin
         num_redshift_nodes = 16,
         merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
         minimum_redshift = reference_redshift,
-        maximum_redshift = 4.0,
+        maximum_redshift,
         target_matches_proposal = true
     )
     npair = length(detector_pairs(Network(detectors)))
@@ -137,7 +155,7 @@ begin
     pair_likelihood = DiagonalGaussianLikelihood(
         model, detectors, frequencies, signal; observation_time)
     eff_psd = effective_psd(detectors, frequencies)
-    @info "toy reference catalog built" n_frequency_bins=length(frequencies) n_sources=size(
+    @info "reference catalog built" n_frequency_bins=length(frequencies) n_sources=size(
         reference.intensity, 2)
 
     mkpath(output_dir)
@@ -301,7 +319,10 @@ begin
     Pkg.activate(@__DIR__)
     Pkg.instantiate()
     using GWBackground
+    using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground:
+                        COBA,
+                        OrderedUniformSourceMassPair,
                         Detector,
                         effective_psd,
                         CatalogModel,
@@ -310,7 +331,6 @@ begin
                         Network,
                         ReferenceCatalog,
                         detector_pairs,
-                        luminosity_distance,
                         mean_cross_power,
                         spectral_density,
                         Ωgw
