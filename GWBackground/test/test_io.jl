@@ -29,24 +29,30 @@ end
     # A catalog with no `inclination` column falls back to the face-on convention.
     no_column = SGWBCatalog(
         [0.0, 1.0], zeros(2, 2), (redshift = [0.1, 0.2],),
-        "IMRPhenomPV2")
+        "IMRPhenomPV2"
+    )
     @test_logs (:warn, r"no `inclination` column") average_mode(no_column)
     @test average_mode(no_column) === AnalyticInclination()
 
     nan_inclination = SGWBCatalog(
-        [0.0, 1.0], zeros(2, 2), (inclination = [0.0, NaN],), "IMRPhenomPV2")
+        [0.0, 1.0], zeros(2, 2), (inclination = [0.0, NaN],), "IMRPhenomPV2"
+    )
     @test_throws ArgumentError average_mode(nan_inclination)
 end
 
 @testset "SGWBCatalog validates its shapes" begin
     @test_throws DimensionMismatch SGWBCatalog(
-        [0.0, 1.0, 2.0], zeros(2, 2), (redshift = [0.1, 0.2],), "x")
+        [0.0, 1.0, 2.0], zeros(2, 2), (redshift = [0.1, 0.2],), "x"
+    )
     @test_throws DimensionMismatch SGWBCatalog(
-        [0.0, 1.0], zeros(2, 2), (redshift = [0.1],), "x")
+        [0.0, 1.0], zeros(2, 2), (redshift = [0.1],), "x"
+    )
     @test_throws ArgumentError SGWBCatalog(
-        [1.0, 0.5], zeros(2, 2), (redshift = [0.1, 0.2],), "x")
+        [1.0, 0.5], zeros(2, 2), (redshift = [0.1, 0.2],), "x"
+    )
     @test_throws ArgumentError SGWBCatalog(
-        [0.0, 1.0], [0.0 NaN; 0.0 0.0], (redshift = [0.1, 0.2],), "x")
+        [0.0, 1.0], [0.0 NaN; 0.0 0.0], (redshift = [0.1, 0.2],), "x"
+    )
 end
 
 @testset "catalog inputs are explicit" begin

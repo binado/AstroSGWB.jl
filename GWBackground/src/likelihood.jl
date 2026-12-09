@@ -42,9 +42,12 @@ function _pair_layout(detectors, frequencies, observed, observation_time)
             observation_time
         )
     end
-    all(isfinite, sigma) && all(>(0), sigma) || throw(ArgumentError(
-        "pair noise standard deviations must be finite and positive; check the detector " *
-        "PSDs over the frequency grid"))
+    all(isfinite, sigma) && all(>(0), sigma) || throw(
+        ArgumentError(
+            "pair noise standard deviations must be finite and positive; check the detector " *
+                "PSDs over the frequency grid"
+        )
+    )
     all(isfinite, observed) ||
         throw(ArgumentError("observed cross powers must be finite"))
     variance = sigma .^ 2
@@ -52,7 +55,8 @@ function _pair_layout(detectors, frequencies, observed, observation_time)
     log_norm = -0.5 * (sum(log, variance) + length(variance) * log(2π))
     return _PairLayout(
         overlap, sigma, variance, inv_variance, log_norm,
-        Float64.(observed), frequencies, Float64(observation_time))
+        Float64.(observed), frequencies, Float64(observation_time)
+    )
 end
 
 function _mean_cross_power(layout::_PairLayout, spectral_density::AbstractVector{<:Real})
@@ -82,9 +86,10 @@ function DiagonalGaussianLikelihood(
         frequencies,
         observed;
         observation_time::Real
-)
+    )
     return DiagonalGaussianLikelihood(
-        model, _pair_layout(detectors, frequencies, observed, observation_time))
+        model, _pair_layout(detectors, frequencies, observed, observation_time)
+    )
 end
 
 """
@@ -98,12 +103,16 @@ struct DenseGaussianLikelihood{M} <: AbstractGaussianLikelihood
     layout::_PairLayout
     generalized_overlap::Array{Float64, 4}
     function DenseGaussianLikelihood(
-            model::M, layout::_PairLayout, generalized_overlap::Array{Float64, 4}) where {M}
+            model::M, layout::_PairLayout, generalized_overlap::Array{Float64, 4}
+        ) where {M}
         npair, nfreq = size(layout.observed)
         size(generalized_overlap) == (npair, nfreq, npair, nfreq) ||
-            throw(DimensionMismatch(
+            throw(
+            DimensionMismatch(
                 "generalized_overlap has size $(size(generalized_overlap)); expected " *
-                "$((npair, nfreq, npair, nfreq)) to match the observed pair spectra"))
+                    "$((npair, nfreq, npair, nfreq)) to match the observed pair spectra"
+            )
+        )
         return new{M}(model, layout, generalized_overlap)
     end
 end
@@ -115,7 +124,7 @@ function DenseGaussianLikelihood(
         observed,
         sky::SkySample;
         observation_time::Real
-)
+    )
     layout = _pair_layout(detectors, frequencies, observed, observation_time)
     overlap = generalized_overlap_reduction_function(detectors, frequencies, sky)
     return DenseGaussianLikelihood(model, layout, overlap)
@@ -134,7 +143,7 @@ end
 function _dense_covariance_from_moment(
         likelihood::DenseGaussianLikelihood,
         moment::AbstractMatrix{<:Real}
-)
+    )
     layout = likelihood.layout
     variance = layout.variance
     duration = year_to_second(layout.observation_time)
@@ -150,9 +159,10 @@ function _dense_covariance_from_moment(
 
             column = (other - 1) * nfreq + other_bin
             cov[row, column] += scale *
-                                likelihood.generalized_overlap[
-                                    pair, bin, other, other_bin] *
-                                moment[bin, other_bin]
+                likelihood.generalized_overlap[
+                pair, bin, other, other_bin,
+            ] *
+                moment[bin, other_bin]
         end
     end
     return 0.5 .* (cov .+ transpose(cov))
@@ -178,7 +188,7 @@ function _diagonal_log_likelihood_from_mean(
         observed::AbstractMatrix,
         inv_variance::AbstractMatrix{Float64},
         log_norm::Float64
-)
+    )
     T = promote_type(eltype(mean), eltype(observed), Float64)
     chi2 = zero(T)
     @inbounds for index in eachindex(mean, observed, inv_variance)
@@ -190,18 +200,19 @@ end
 function _diagonal_log_likelihood_from_spectrum(
         likelihood::DiagonalGaussianLikelihood,
         spectral_density::AbstractVector{<:Real}
-)
+    )
     layout = likelihood.layout
     mean = _mean_cross_power(layout, spectral_density)
     return _diagonal_log_likelihood_from_mean(
-        mean, layout.observed, layout.inv_variance, layout.log_norm)
+        mean, layout.observed, layout.inv_variance, layout.log_norm
+    )
 end
 
 function _dense_log_likelihood_from_moments(
         likelihood::DenseGaussianLikelihood,
         spectral_density::AbstractVector{<:Real},
         moment::AbstractMatrix{<:Real}
-)
+    )
     mean = _flatten(_mean_cross_power(likelihood.layout, spectral_density))
     observed = _flatten(likelihood.layout.observed)
     cov = _dense_covariance_from_moment(likelihood, moment)
@@ -211,7 +222,8 @@ end
 """Gaussian log likelihood of the stored pair data."""
 function log_likelihood(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple)
     return _diagonal_log_likelihood_from_spectrum(
-        likelihood, spectral_density(likelihood.model, Λ))
+        likelihood, spectral_density(likelihood.model, Λ)
+    )
 end
 
 function log_likelihood(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
@@ -238,8 +250,11 @@ function amplitude_weights(likelihood::DiagonalGaussianLikelihood, Λ::NamedTupl
 end
 
 function amplitude_weights(::DenseGaussianLikelihood, ::NamedTuple)
-    throw(ArgumentError(
-        "amplitude weights are only defined for DiagonalGaussianLikelihood"))
+    throw(
+        ArgumentError(
+            "amplitude weights are only defined for DiagonalGaussianLikelihood"
+        )
+    )
 end
 
 """`w · observed` for one flattened realization."""
@@ -262,7 +277,7 @@ function cross_correlation_estimator(
         pair_spectral_density::AbstractMatrix{<:Real},
         detectors,
         frequencies::AbstractVector{<:Real}
-)
+    )
     network = Network(detectors)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&

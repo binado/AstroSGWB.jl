@@ -49,11 +49,14 @@ begin
             return ADTypes.AutoForwardDiff()
         elseif name == "Enzyme"
             return ADTypes.AutoEnzyme(;
-                mode = Enzyme.set_runtime_activity(Enzyme.Reverse))
+                mode = Enzyme.set_runtime_activity(Enzyme.Reverse)
+            )
         else
-            throw(ArgumentError(
-                "unsupported ad_backend $(repr(name)); supported: \"ForwardDiff\", \"Enzyme\"",
-            ))
+            throw(
+                ArgumentError(
+                    "unsupported ad_backend $(repr(name)); supported: \"ForwardDiff\", \"Enzyme\"",
+                )
+            )
         end
     end
 
@@ -85,7 +88,7 @@ begin
         nadapts = 3000,
         target_acceptance = 0.9,
         ad_backend = "ForwardDiff",  # or "Enzyme"
-        nchains = 0
+        nchains = 0,
     )
 
     # The local merger rate R₀ (Gpc^-3 yr^-1) is an ordinary hyperparameter read as
@@ -96,7 +99,7 @@ begin
     hyperprior = (
         H0 = Uniform(20.0, 140.0),
         Ωm = Uniform(0.05, 0.95),
-        R₀ = Uniform(10.0, 1000.0)
+        R₀ = Uniform(10.0, 1000.0),
     )
     unknown = setdiff(sample_only, keys(hyperprior))
     isempty(unknown) ||
@@ -126,10 +129,11 @@ begin
         a_1 = abs.(draws.spin_1z),
         a_2 = abs.(draws.spin_2z),
         tilt_1 = ifelse.(draws.spin_1z .>= 0, 0.0, π),
-        tilt_2 = ifelse.(draws.spin_2z .>= 0, 0.0, π)
+        tilt_2 = ifelse.(draws.spin_2z .>= 0, 0.0, π),
     )
     generator = IMRPhenomXAS(;
-        minimum_frequency = first(catalog_frequencies), reference_frequency = 50.0)
+        minimum_frequency = first(catalog_frequencies), reference_frequency = 50.0
+    )
     reference = ReferenceCatalog(
         catalog_frequencies, generator, samples;
         proposal_log_prob = zeros(num_sources),
@@ -148,14 +152,17 @@ begin
     signal = let
         provisional = DiagonalGaussianLikelihood(
             model, detectors, frequencies, zeros(npair, length(frequencies));
-            observation_time)
+            observation_time
+        )
         mean_cross_power(provisional, fiducials)
     end
     pair_likelihood = DiagonalGaussianLikelihood(
-        model, detectors, frequencies, signal; observation_time)
+        model, detectors, frequencies, signal; observation_time
+    )
     eff_psd = effective_psd(detectors, frequencies)
-    @info "reference catalog built" n_frequency_bins=length(frequencies) n_sources=size(
-        reference.intensity, 2)
+    @info "reference catalog built" n_frequency_bins = length(frequencies) n_sources = size(
+        reference.intensity, 2
+    )
 
     mkpath(output_dir)
     timestamp = format(now(), "yyyymmdd-HHMMSS")
@@ -197,7 +204,7 @@ function plot_fiducial_omega_gw(model, fiducials, frequencies, eff_psd, observat
         ylabel = L"$\Omega_{\mathrm{GW}}(f)$",
         xscale = log10,
         yscale = log10,
-        limits = (nothing, nothing, 1e-15, nothing)
+        limits = (nothing, nothing, 1.0e-15, nothing)
     )
     if !isempty(Ωgw_pos)
         label = @sprintf "SNR = %.1f" snr
@@ -220,7 +227,7 @@ begin
     initial_params = fill(InitFromPrior(), nchains)
     adtype = resolve_adtype(sampler.ad_backend)
 
-    @info "starting NUTS" nadapts=sampler.nadapts nsamples=sampler.nsamples target_acceptance=sampler.target_acceptance ad_backend=sampler.ad_backend sample_only
+    @info "starting NUTS" nadapts = sampler.nadapts nsamples = sampler.nsamples target_acceptance = sampler.target_acceptance ad_backend = sampler.ad_backend sample_only
     # The prior model declares every hyperparameter name; fixing one is conditioning
     # (`model | fixed`), so the chain carries exactly the sampled variables by
     # construction. `R₀` is pinned at its fiducial unless named in `sample_only`.
@@ -320,21 +327,21 @@ begin
     using GWBackground
     using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground:
-                        COBA,
-                        OrderedUniformSourceMassPair,
-                        Detector,
-                        effective_psd,
-                        CatalogModel,
-                        DiagonalGaussianLikelihood,
-                        FlatLCDM,
-                        Network,
-                        ReferenceCatalog,
-                        detector_pairs,
-                        mean_cross_power,
-                        spectral_density,
-                        Ωgw
+        COBA,
+        OrderedUniformSourceMassPair,
+        Detector,
+        effective_psd,
+        CatalogModel,
+        DiagonalGaussianLikelihood,
+        FlatLCDM,
+        Network,
+        ReferenceCatalog,
+        detector_pairs,
+        mean_cross_power,
+        spectral_density,
+        Ωgw
     using GWBackgroundInference: gwbackground_turing_model,
-                                 rename_posterior_for_netcdf
+        rename_posterior_for_netcdf
     using Distributions: Uniform
     using InferenceObjects: InferenceObjects
     # `to_netcdf` lives in InferenceObjects' NCDatasets extension, which only

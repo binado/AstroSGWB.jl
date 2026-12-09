@@ -61,8 +61,8 @@ function average_mode_type(name::AbstractString)
     M = get(_AVERAGE_MODE_BY_CONFIG_NAME, String(name), nothing)
     M === nothing && throw(
         ArgumentError(
-        "unknown average mode \"$(name)\"; valid choices: $(sort(collect(keys(_AVERAGE_MODE_BY_CONFIG_NAME))))",
-    ),
+            "unknown average mode \"$(name)\"; valid choices: $(sort(collect(keys(_AVERAGE_MODE_BY_CONFIG_NAME))))",
+        ),
     )
     return M
 end
@@ -90,9 +90,10 @@ function spectral_density(
         merger_rate_per_sec::Real;
         weights::Union{Nothing, AbstractVector{<:Real}} = nothing,
         average_mode::AbstractAverageMode = AnalyticInclination()
-)
+    )
     return _spectral_density(
-        polarization_power, merger_rate_per_sec, weights, inclination_factor(average_mode))
+        polarization_power, merger_rate_per_sec, weights, inclination_factor(average_mode)
+    )
 end
 
 # `factor` is a required trailing positional in every `_spectral_density`
@@ -103,7 +104,7 @@ function _spectral_density(
         merger_rate_per_sec::Real,
         ::Nothing,
         factor::Real
-)
+    )
     nsamples = size(polarization_power, 2)
     mean_polarization_power = vec(sum(polarization_power; dims = 2)) ./ nsamples
     return factor .* merger_rate_per_sec .* mean_polarization_power
@@ -120,7 +121,7 @@ end
 function _contract_intensity(
         A::AbstractMatrix{<:Real},
         weights::AbstractVector{<:ForwardDiff.Dual{Tag, V, N}}
-) where {Tag, V, N}
+    ) where {Tag, V, N}
     nfreq, nsamples = size(A)
     length(weights) == nsamples ||
         throw(DimensionMismatch("weight length must match intensity sample dimension"))
@@ -147,7 +148,7 @@ function _spectral_density(
         merger_rate_per_sec::Real,
         weights::AbstractVector{<:Real},
         factor::Real
-)
+    )
     nsamples = size(polarization_power, 2)
     mean_polarization_power = _contract_intensity(polarization_power, weights) ./ nsamples
     return factor .* merger_rate_per_sec .* mean_polarization_power
@@ -158,21 +159,23 @@ function _spectral_density(
         merger_rate_per_sec::Real,
         weights::AbstractVector{<:ForwardDiff.Dual{Tag, V, N}},
         factor::Real
-) where {Tag, V, N}
+    ) where {Tag, V, N}
     rate_value, rate_partials = _rate_value_partials(
-        merger_rate_per_sec, Tag, V, Val(N))
+        merger_rate_per_sec, Tag, V, Val(N)
+    )
     return _spectral_density_forwarddiff(
-        polarization_power, rate_value, rate_partials, weights, V(factor))
+        polarization_power, rate_value, rate_partials, weights, V(factor)
+    )
 end
 
 function _rate_value_partials(x::Real, ::Type, ::Type{V}, ::Val{N}) where {V, N}
-    (V(x), ntuple(_ -> zero(V), Val(N)))
+    return (V(x), ntuple(_ -> zero(V), Val(N)))
 end
 
 function _rate_value_partials(
         x::ForwardDiff.Dual{Tag, V, N}, ::Type{Tag}, ::Type{V}, ::Val{N}
-) where {Tag, V, N}
-    (ForwardDiff.value(x), Tuple(ForwardDiff.partials(x)))
+    ) where {Tag, V, N}
+    return (ForwardDiff.value(x), Tuple(ForwardDiff.partials(x)))
 end
 
 function _spectral_density_forwarddiff(
@@ -181,7 +184,7 @@ function _spectral_density_forwarddiff(
         rate_partials::NTuple{N, V},
         weights::AbstractVector{<:ForwardDiff.Dual{Tag, V, N}},
         factor::V
-) where {Tag, V, N}
+    ) where {Tag, V, N}
     nfreq, nsamples = size(polarization_power)
     contracted = _contract_intensity(polarization_power, weights)
     scale = factor / V(nsamples)

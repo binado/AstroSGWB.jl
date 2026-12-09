@@ -1,23 +1,23 @@
 using FrequencyDomainWaveforms: TaylorF2
 using ForwardDiff
 using GWBackground:
-                    CatalogModel,
-                    FlatLCDM,
-                    FlatWCDM,
-                    OrderedUniformSourceMassPair,
-                    Reweighting,
-                    JULIAN_YEAR_SEC,
-                    ReferenceCatalog,
-                    E,
-                    hubble_distance,
-                    phinney_kernel,
-                    propagation_distance_ratio,
-                    importance_relative_ess,
-                    intensity_second_moment,
-                    luminosity_distance,
-                    relative_ess,
-                    spectral_density,
-                    total_merger_rate
+    CatalogModel,
+    FlatLCDM,
+    FlatWCDM,
+    OrderedUniformSourceMassPair,
+    Reweighting,
+    JULIAN_YEAR_SEC,
+    ReferenceCatalog,
+    E,
+    hubble_distance,
+    phinney_kernel,
+    propagation_distance_ratio,
+    importance_relative_ess,
+    intensity_second_moment,
+    luminosity_distance,
+    relative_ess,
+    spectral_density,
+    total_merger_rate
 using Distributions: logpdf
 using Test
 
@@ -31,7 +31,7 @@ function _catalog(first, second)
         intensity,
         intrinsic = (
             source_frame_mass_1 = [1.3, 2.5],
-            source_frame_mass_2 = [1.1, 1.4]
+            source_frame_mass_2 = [1.1, 1.4],
         ),
         proposal_log_prob = zeros(2),
         reference_redshift = 0.1,
@@ -59,8 +59,10 @@ end
 const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
 
 @testset "reference catalog spectrum" begin
-    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
-        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    catalog = _catalog(
+        (f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0])
+    )
     matched = _model(catalog)
     spectrum = spectral_density(matched, _Λ)
     moment = intensity_second_moment(matched, _Λ)
@@ -124,12 +126,24 @@ const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
 
     # Differentiating intensity_second_moment w.r.t. R₀ or H0 when target_matches_proposal = true.
     dR0 = ForwardDiff.derivative(
-        r -> intensity_second_moment(matched, merge(_Λ, (;
-            R₀ = r)))[1, 2], _Λ.R₀)
+        r -> intensity_second_moment(
+            matched, merge(
+                _Λ, (;
+                    R₀ = r,
+                )
+            )
+        )[1, 2], _Λ.R₀
+    )
     @test isfinite(dR0) && !iszero(dR0)
     dH0 = ForwardDiff.derivative(
-        h -> intensity_second_moment(matched, merge(_Λ, (;
-            H0 = h)))[1, 2], _Λ.H0)
+        h -> intensity_second_moment(
+            matched, merge(
+                _Λ, (;
+                    H0 = h,
+                )
+            )
+        )[1, 2], _Λ.H0
+    )
     @test isfinite(dH0) && !iszero(dH0)
 end
 
@@ -137,9 +151,14 @@ end
     masses = (source_frame_mass_1 = [1.4, 2.5], source_frame_mass_2 = [1.25, 1.4])
     proposal = OrderedUniformSourceMassPair(; low = 1.0, high = 3.0)
     target = OrderedUniformSourceMassPair(; low = 1.2, high = 1.7)
-    proposal_log_prob = [logpdf(proposal, [
-                             masses.source_frame_mass_1[i], masses.source_frame_mass_2[i]])
-                         for i in 1:2]
+    proposal_log_prob = [
+        logpdf(
+            proposal, [
+                masses.source_frame_mass_1[i], masses.source_frame_mass_2[i],
+            ]
+        )
+            for i in 1:2
+    ]
     catalog = ReferenceCatalog(;
         frequencies = [10.0, 20.0, 40.0, 80.0, 160.0],
         intensity = hcat(fill(1.0e-48, 5), fill(3.0e-48, 5)),
@@ -149,9 +168,14 @@ end
         reference_distance = luminosity_distance(_COSMOLOGY, 0.1)
     )
     function log_prob(intrinsic, _)
-        return [logpdf(target, [
-                    intrinsic.source_frame_mass_1[i], intrinsic.source_frame_mass_2[i]])
-                for i in 1:2]
+        return [
+            logpdf(
+                target, [
+                    intrinsic.source_frame_mass_1[i], intrinsic.source_frame_mass_2[i],
+                ]
+            )
+                for i in 1:2
+        ]
     end
     shifted = _model(catalog; log_prob)
     @test importance_relative_ess(shifted, _Λ) ≈ 0.5
@@ -159,11 +183,15 @@ end
 end
 
 @testset "parameter-dependent importance weights are differentiable" begin
-    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
-        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    catalog = _catalog(
+        (f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0])
+    )
     function log_prob(intrinsic, Λ)
-        return [-0.5 * ((intrinsic.source_frame_mass_1[i] - Λ.μ) / 0.4)^2
-                for i in eachindex(intrinsic.source_frame_mass_1)]
+        return [
+            -0.5 * ((intrinsic.source_frame_mass_1[i] - Λ.μ) / 0.4)^2
+                for i in eachindex(intrinsic.source_frame_mass_1)
+        ]
     end
     model = _model(catalog; log_prob)
     spectrum_at(μ) = spectral_density(model, merge(_Λ, (; μ)))[2]
@@ -201,26 +229,32 @@ end
     @test_throws ArgumentError _catalog([flat[1:4]; -1.0], flat)
     # The positional constructor validates too, so it cannot bypass the checks.
     @test_throws ArgumentError ReferenceCatalog(
-        [10.0, 5.0], ones(2, 1), (; m = [1.0]), zeros(1), 0.1, 100.0)
+        [10.0, 5.0], ones(2, 1), (; m = [1.0]), zeros(1), 0.1, 100.0
+    )
     # Observed band above the catalog band.
     @test_throws ArgumentError CatalogModel(
         catalog; frequencies = [20.0, 320.0], num_redshift_nodes = 4,
-        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0)
+        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0
+    )
     # A reweighted model cannot cache the Λ-independent Gram matrix.
     @test_throws ArgumentError _model(
-        catalog; log_prob = (x, Λ) -> zeros(2), cache_second_moment = true)
+        catalog; log_prob = (x, Λ) -> zeros(2), cache_second_moment = true
+    )
     # A wrong-length or NaN target density is an error, not a silent broadcast.
     @test_throws DimensionMismatch spectral_density(
-        _model(catalog; log_prob = (x, Λ) -> zeros(3)), _Λ)
+        _model(catalog; log_prob = (x, Λ) -> zeros(3)), _Λ
+    )
     @test_throws ArgumentError spectral_density(
-        _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0]), _Λ)
+        _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0]), _Λ
+    )
     @test_throws ArgumentError relative_ess([0.0, NaN])
     @test isnan(relative_ess([0.0, NaN]; strict = false))
     @test_throws ArgumentError relative_ess([0.0, Inf])
     # A rate callable of the wrong length is caught.
     bad_rate = CatalogModel(
         catalog; frequencies = [20.0, 40.0], num_redshift_nodes = 4,
-        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0)
+        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0
+    )
     @test_throws DimensionMismatch spectral_density(bad_rate, _Λ)
 end
 
@@ -254,9 +288,11 @@ end
     rate = [100.0, 200.0, 50.0]
     ratio = propagation_distance_ratio(z, Λ)
     kernel = phinney_kernel(z, rate, ratio, cosmology, 500.0)
-    expected = [1.0e-9 / JULIAN_YEAR_SEC * 4π * hubble_distance(cosmology) * 500.0^2 *
-                rate[i] / ((1 + z[i])^3 * E(cosmology, z[i]) * ratio[i]^2) for i in 1:3]
-    @test kernel ≈ expected rtol = 1e-13
+    expected = [
+        1.0e-9 / JULIAN_YEAR_SEC * 4π * hubble_distance(cosmology) * 500.0^2 *
+            rate[i] / ((1 + z[i])^3 * E(cosmology, z[i]) * ratio[i]^2) for i in 1:3
+    ]
+    @test kernel ≈ expected rtol = 1.0e-13
     @test phinney_kernel(z, 2 .* rate, ratio, cosmology, 500.0) ≈ 2 .* kernel
 end
 
@@ -273,6 +309,7 @@ end
     @test fractions[5, 1] == 0.0
     # A query below the bottom clamps to the first bin rather than extrapolating.
     below, below_fraction = GWBackground._precompute_log_interp(
-        reshape([log(5.0)], 1, 1), reference)
+        reshape([log(5.0)], 1, 1), reference
+    )
     @test below[1, 1] == 1 && below_fraction[1, 1] == 0.0
 end

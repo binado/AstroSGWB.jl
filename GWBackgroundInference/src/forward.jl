@@ -25,10 +25,13 @@ factor; callers pass a single value to both this call and the Turing model.
 function forward_model(
         merger_rate_and_log_weights_fn, polarization_power, samples, Λ;
         average_mode::AbstractAverageMode = AnalyticInclination()
-)
+    )
     rate, log_weights = merger_rate_and_log_weights_fn(Λ, samples)
     weights = exp.(log_weights)
-    return (; rate, weights,
+    return (;
+        rate, weights,
         spectral_density = GWBackground.spectral_density(
-            polarization_power, rate; weights, average_mode))
+            polarization_power, rate; weights, average_mode
+        ),
+    )
 end

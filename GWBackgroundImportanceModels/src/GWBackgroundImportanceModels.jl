@@ -12,25 +12,25 @@ generics. The two-package split is a convenience, not a coupling.
 module GWBackgroundImportanceModels
 
 using GWBackground: SGWBCatalog,
-                    DEFAULT_Z_GRID,
-                    MadauDickinsonSourceFrame,
-                    RedshiftInterpolatedDistribution,
-                    normalizer
+    DEFAULT_Z_GRID,
+    MadauDickinsonSourceFrame,
+    RedshiftInterpolatedDistribution,
+    normalizer
 using BackgroundCosmology: AbstractCosmology, cosmology, distance_and_volume_grid
 using DataInterpolations: LinearInterpolation
 using Turing
 
 export AbstractPropagation,
-       GR,
-       ModifiedPropagation,
-       propagation,
-       gw_em_distance_ratio,
-       log_gw_em_distance_ratio,
-       apply_gw_distance_correction,
-       apply_gw_distance_correction!,
-       BNSMadauDickinsonImportanceModel,
-       prepare_bns_madau_dickinson_model,
-       bns_hyperprior
+    GR,
+    ModifiedPropagation,
+    propagation,
+    gw_em_distance_ratio,
+    log_gw_em_distance_ratio,
+    apply_gw_distance_correction,
+    apply_gw_distance_correction!,
+    BNSMadauDickinsonImportanceModel,
+    prepare_bns_madau_dickinson_model,
+    bns_hyperprior
 
 include("propagation.jl")
 include("models/bns_madau_dickinson.jl")

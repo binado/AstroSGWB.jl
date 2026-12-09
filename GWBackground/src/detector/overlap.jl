@@ -21,7 +21,7 @@ struct SkySample
             right_ascension::AbstractVector{<:Real},
             declination::AbstractVector{<:Real},
             weight::AbstractVector{<:Real}
-    )
+        )
         length(right_ascension) == length(declination) == length(weight) ||
             throw(DimensionMismatch("sky coordinates and weights must have the same length"))
         weights = Float64.(weight)
@@ -36,14 +36,14 @@ function _sky_antenna(
         tensor::AbstractMatrix{<:Real},
         location::NTuple{3, <:Real},
         sky::SkySample
-)
+    )
     n = length(sky.weight)
     plus = Vector{Float64}(undef, n)
     cross = Vector{Float64}(undef, n)
     delay = Vector{Float64}(undef, n)
     for k in 1:n
         plus[k],
-        cross[k] = antenna_pattern(
+            cross[k] = antenna_pattern(
             tensor, 0.0;
             right_ascension = sky.right_ascension[k],
             declination = sky.declination[k],
@@ -72,7 +72,7 @@ function _overlap_coefficients(α::Real)
         return (
             5 * j0 - 10 * j1_over_α + 5 * j2_over_α2,
             -10 * j0 + 40 * j1_over_α - 50 * j2_over_α2,
-            2.5 * j0 - 25 * j1_over_α + 87.5 * j2_over_α2
+            2.5 * j0 - 25 * j1_over_α + 87.5 * j2_over_α2,
         )
     end
     α2 = α * α
@@ -85,7 +85,7 @@ function _overlap_coefficients(α::Real)
     return (
         inv * (10 * α2 * j0 - 20 * α * j1 + 10 * j2),
         inv * (-20 * α2 * j0 + 80 * α * j1 - 100 * j2),
-        inv * (5 * α2 * j0 - 50 * α * j1 + 175 * j2)
+        inv * (5 * α2 * j0 - 50 * α * j1 + 175 * j2),
     )
 end
 
@@ -97,27 +97,34 @@ function _pair_contractions(first::DetectorGeometry, second::DetectorGeometry)
     separation = (
         origin[1] - destination[1],
         origin[2] - destination[2],
-        origin[3] - destination[3]
+        origin[3] - destination[3],
     )
     distance = sqrt(separation[1]^2 + separation[2]^2 + separation[3]^2)
     direction = distance == 0 ? (0.0, 0.0, 0.0) :
-                (
-        separation[1] / distance, separation[2] / distance, separation[3] / distance)
+        (
+            separation[1] / distance, separation[2] / distance, separation[3] / distance,
+        )
     contract = sum(left .* right)
     left_arm = ntuple(
         i -> left[i, 1] * direction[1] + left[i, 2] * direction[2] +
-             left[i, 3] * direction[3],
-        3)
+            left[i, 3] * direction[3],
+        3
+    )
     right_arm = ntuple(
         i -> right[i, 1] * direction[1] + right[i, 2] * direction[2] +
-             right[i, 3] * direction[3],
-        3)
+            right[i, 3] * direction[3],
+        3
+    )
     mixed = left_arm[1] * right_arm[1] + left_arm[2] * right_arm[2] +
-            left_arm[3] * right_arm[3]
-    quartic = (direction[1] * left_arm[1] + direction[2] * left_arm[2] +
-               direction[3] * left_arm[3]) *
-              (direction[1] * right_arm[1] + direction[2] * right_arm[2] +
-               direction[3] * right_arm[3])
+        left_arm[3] * right_arm[3]
+    quartic = (
+        direction[1] * left_arm[1] + direction[2] * left_arm[2] +
+            direction[3] * left_arm[3]
+    ) *
+        (
+        direction[1] * right_arm[1] + direction[2] * right_arm[2] +
+            direction[3] * right_arm[3]
+    )
     return contract, mixed, quartic, distance
 end
 
@@ -133,7 +140,7 @@ function isotropic_overlap_reduction_function(
         first::DetectorGeometry,
         second::DetectorGeometry,
         frequencies::AbstractVector{<:Real}
-)
+    )
     contract, mixed, quartic, distance = _pair_contractions(first, second)
     out = Vector{Float64}(undef, length(frequencies))
     for (i, frequency) in enumerate(frequencies)
@@ -154,11 +161,11 @@ function isotropic_overlap_reduction_function(
         second::DetectorGeometry,
         frequencies::AbstractVector{<:Real},
         sky::SkySample
-)
+    )
     plus_1, cross_1,
-    delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
+        delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
     plus_2, cross_2,
-    delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
+        delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
     geometric = @. plus_1 * plus_2 + cross_1 * cross_2
     relative_delay = delay_1 .- delay_2
     weight = sky.weight
@@ -183,10 +190,12 @@ function generalized_overlap_reduction_function(
         detectors::AbstractVector{<:Detector},
         frequencies::AbstractVector{<:Real},
         sky::SkySample
-)
+    )
     geometries = [detector_geometry(detector) for detector in detectors]
-    antenna = [_sky_antenna(response_tensor(geometry), detector_location(geometry), sky)
-               for geometry in geometries]
+    antenna = [
+        _sky_antenna(response_tensor(geometry), detector_location(geometry), sky)
+            for geometry in geometries
+    ]
     pair_list = detector_pairs(Network(detectors))
     by_name = Dict(detector.name => i for (i, detector) in enumerate(detectors))
     nfreq = length(frequencies)
@@ -200,7 +209,7 @@ function generalized_overlap_reduction_function(
         for (k, frequency) in enumerate(frequencies)
             @inbounds for direction in eachindex(geometric)
                 response[p, k, direction] = geometric[direction] *
-                                            cos(2π * frequency * relative_delay[direction])
+                    cos(2π * frequency * relative_delay[direction])
             end
         end
     end
@@ -218,9 +227,10 @@ function overlap_reduction_function(
         detector_1::Detector,
         detector_2::Detector,
         frequencies::AbstractVector{<:Real}
-)
+    )
     return isotropic_overlap_reduction_function(
-        detector_geometry(detector_1), detector_geometry(detector_2), frequencies)
+        detector_geometry(detector_1), detector_geometry(detector_2), frequencies
+    )
 end
 
 """
@@ -231,7 +241,7 @@ end
 function pairwise_overlap_reduction_function(
         detectors::AbstractVector{<:Detector},
         frequencies::AbstractVector{<:Real}
-)
+    )
     det_list = collect(detectors)
     n = length(det_list)
     nfreq = length(frequencies)

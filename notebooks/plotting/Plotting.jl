@@ -7,16 +7,16 @@ using LaTeXStrings
 using PairPlots
 
 export FIGURE_DPI,
-       PARAM_LABELS,
-       PLOT_CONFIG,
-       PlotConfig,
-       chain_diagnostics_grid,
-       default_figures_dir,
-       load_chain,
-       margin_quantile_latex_formatter,
-       param_label,
-       relabel_axes!,
-       save_figure
+    PARAM_LABELS,
+    PLOT_CONFIG,
+    PlotConfig,
+    chain_diagnostics_grid,
+    default_figures_dir,
+    load_chain,
+    margin_quantile_latex_formatter,
+    param_label,
+    relabel_axes!,
+    save_figure
 
 const FIGURE_DPI = 300
 const MAKIE_CSS_PX_PER_INCH = 96
@@ -40,7 +40,7 @@ function save_figure(
         name::AbstractString;
         output_dir::Union{Nothing, AbstractString} = default_figures_dir(),
         dpi::Int = FIGURE_DPI
-)
+    )
     output_dir === nothing && return fig
     mkpath(output_dir)
     stem = joinpath(output_dir, name)
@@ -102,9 +102,11 @@ end
 richtext_to_latex(x) = string(x)
 
 function margin_quantile_latex_formatter(low, mid, high)
-    return latexstring(richtext_to_latex(
-        PairPlots.margin_confidence_default_formatter(low, mid, high),
-    ))
+    return latexstring(
+        richtext_to_latex(
+            PairPlots.margin_confidence_default_formatter(low, mid, high),
+        )
+    )
 end
 
 function Makie.rich(prev, title::LaTeXString; kwargs...)
@@ -181,9 +183,11 @@ function load_chain(path::AbstractString)
     elseif haskey(data, "snapshot")
         return data["snapshot"]
     else
-        throw(ArgumentError(
-            "JLD2 file contains neither 'chain' nor 'snapshot' key: $(repr(path))",
-        ))
+        throw(
+            ArgumentError(
+                "JLD2 file contains neither 'chain' nor 'snapshot' key: $(repr(path))",
+            )
+        )
     end
 end
 

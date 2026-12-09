@@ -12,21 +12,25 @@ function _parity_hyperparameters(overrides::NamedTuple = NamedTuple())
 end
 
 function _parity_hyperparameters_w0(overrides::NamedTuple = NamedTuple())
-    defaults = (H0 = 67.0, Ωm = 0.315, w0 = -0.9, Ξ₀ = 1.0, Ξₙ = 0.0,
-        γ = 2.7, κ = 3.0, zpeak = 2.5)
+    defaults = (
+        H0 = 67.0, Ωm = 0.315, w0 = -0.9, Ξ₀ = 1.0, Ξₙ = 0.0,
+        γ = 2.7, κ = 3.0, zpeak = 2.5,
+    )
     values = merge(defaults, overrides)
     return (; (name => Float64(values[name]) for name in keys(defaults))...)
 end
 
-function _make_bns_samples(masses1, masses2, redshifts; chi1 = nothing, chi2 = nothing,
-        lambda1 = nothing, lambda2 = nothing, luminosity_distances = nothing)
+function _make_bns_samples(
+        masses1, masses2, redshifts; chi1 = nothing, chi2 = nothing,
+        lambda1 = nothing, lambda2 = nothing, luminosity_distances = nothing
+    )
     n = length(redshifts)
     chi1 = isnothing(chi1) ? fill(0.0, n) : chi1
     chi2 = isnothing(chi2) ? fill(0.0, n) : chi2
     lambda1 = isnothing(lambda1) ? fill(100.0, n) : lambda1
     lambda2 = isnothing(lambda2) ? fill(100.0, n) : lambda2
     luminosity_distances = isnothing(luminosity_distances) ?
-                           fill(500.0, n) : luminosity_distances
+        fill(500.0, n) : luminosity_distances
     return (
         mass_1_source = collect(Float64, masses1),
         mass_2_source = collect(Float64, masses2),
@@ -35,12 +39,14 @@ function _make_bns_samples(masses1, masses2, redshifts; chi1 = nothing, chi2 = n
         chi_2 = collect(Float64, chi2),
         lambda_1 = collect(Float64, lambda1),
         lambda_2 = collect(Float64, lambda2),
-        luminosity_distance = collect(Float64, luminosity_distances)
+        luminosity_distance = collect(Float64, luminosity_distances),
     )
 end
 
-function _sgwb_catalog(samples::NamedTuple, polarization_power::AbstractMatrix{<:Real};
-        inclination = nothing)
+function _sgwb_catalog(
+        samples::NamedTuple, polarization_power::AbstractMatrix{<:Real};
+        inclination = nothing
+    )
     n = size(polarization_power, 2)
     incl = isnothing(inclination) ? zeros(n) : collect(Float64, inclination)
     return SGWBCatalog(
@@ -68,9 +74,11 @@ function _build_parity_catalog(variant::Symbol)
             lambda2 = [300.0, 600.0, 700.0, 1500.0],
             luminosity_distances = [430.0, 880.0, 1350.0, 2300.0]
         )
-        power = Float64[0.0 0.0 0.0 0.0
-                        1.0 1.5 2.0 2.5
-                        2.0 2.5 3.0 3.5]
+        power = Float64[
+            0.0 0.0 0.0 0.0
+            1.0 1.5 2.0 2.5
+            2.0 2.5 3.0 3.5
+        ]
         return _sgwb_catalog(samples, power)
     elseif variant == :importance_context || variant == :posterior_v2_minimal
         samples = _make_bns_samples(
@@ -104,7 +112,7 @@ const _PARITY_CATALOGS = Dict{Symbol, SGWBCatalog}()
 # belongs to the importance model's hyperparameters, not to detector state.
 function parity_observation_kwargs(variant::Symbol)
     if variant == :posterior || variant == :full_intrinsic
-        return (observation_time = 1e-6,)
+        return (observation_time = 1.0e-6,)
     else
         return (observation_time = 1.0,)
     end
@@ -119,7 +127,7 @@ and `luminosity_distance` columns the importance-weight loop reads.
 function parity_bns_samples_from_catalog(catalog_samples::NamedTuple)
     return (
         redshift = copy(catalog_samples.redshift),
-        luminosity_distance = copy(catalog_samples.luminosity_distance)
+        luminosity_distance = copy(catalog_samples.luminosity_distance),
     )
 end
 
@@ -158,9 +166,9 @@ function parity_problem_context(variant::Symbol, detectors)
     Λ = variant == :w0cdm ?
         _parity_hyperparameters_w0((γ = 2.7, κ = 3.0, zpeak = 2.5)) :
         if variant == :posterior || variant == :full_intrinsic
-        _parity_hyperparameters((γ = 2.7, κ = 3.0, zpeak = 2.0))
+            _parity_hyperparameters((γ = 2.7, κ = 3.0, zpeak = 2.0))
     else
-        _parity_hyperparameters((γ = 2.7, κ = 3.0, zpeak = 2.5))
+            _parity_hyperparameters((γ = 2.7, κ = 3.0, zpeak = 2.5))
     end
     samples = parity_bns_samples_from_catalog(catalog.samples)
     # Re-reference the stored EM-distance polarization power to the fiducial GW distance, matching the
@@ -168,7 +176,8 @@ function parity_problem_context(variant::Symbol, detectors)
     # uses Ξ₀ = 1, so this is currently a no-op. Copy the matrix so the cache stays EM-referenced.
     power = copy(catalog.polarization_power)
     working = SGWBCatalog(
-        copy(catalog.frequencies), power, catalog.samples, catalog.approximant)
+        copy(catalog.frequencies), power, catalog.samples, catalog.approximant
+    )
     apply_gw_distance_correction!(working, propagation(P, Λ))
     kw = parity_observation_kwargs(variant)
     # Band selection is the caller's job: keep every bin above DC.
@@ -183,5 +192,6 @@ function parity_problem_context(variant::Symbol, detectors)
         frequencies = frequencies,
         effective_psd = eff_psd,
         observation_time = kw.observation_time,
-        average_mode = average_mode(catalog))
+        average_mode = average_mode(catalog),
+    )
 end

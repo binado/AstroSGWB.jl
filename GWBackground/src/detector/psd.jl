@@ -47,7 +47,7 @@ function _psd_values(
         itp::LinearInterpolation,
         x::AbstractVector{Float64},
         xq::AbstractVector{<:Real}
-)
+    )
     n = length(xq)
     out = Vector{Float64}(undef, n)
     x_min, x_max = first(x), last(x)

@@ -23,16 +23,19 @@ silently non-spinning waveform is a wrong answer. Nonzero `lambda_1` or `lambda_
 """
 function waveform_parameters(source::NamedTuple, generator::AbstractWaveformGenerator)
     for key in (:spin_1z, :spin_2z)
-        haskey(source, key) && throw(ArgumentError(
-            "source column `$key` is not forwarded to the waveform generator; " *
-            "provide bilby-style `a_1`, `a_2`, `tilt_1`, `tilt_2` instead"))
+        haskey(source, key) && throw(
+            ArgumentError(
+                "source column `$key` is not forwarded to the waveform generator; " *
+                    "provide bilby-style `a_1`, `a_2`, `tilt_1`, `tilt_2` instead"
+            )
+        )
     end
     params = (;
         mass_1 = source.mass_1,
         mass_2 = source.mass_2,
         luminosity_distance = source.luminosity_distance,
         theta_jn = get(source, :theta_jn, get(source, :inclination, 0.0)),
-        phase = get(source, :phase, 0.0)
+        phase = get(source, :phase, 0.0),
     )
     for key in (:a_1, :a_2, :tilt_1, :tilt_2, :phi_12, :phi_jl)
         if haskey(source, key)
@@ -44,10 +47,12 @@ function waveform_parameters(source::NamedTuple, generator::AbstractWaveformGene
     if supports_tidal_parameters(generator)
         return merge(params, (; lambda_1, lambda_2))
     elseif !iszero(lambda_1) || !iszero(lambda_2)
-        throw(ArgumentError(
-            "$(approximant(generator)) does not accept tidal parameters yet " *
-            "(GravitationalWaves.jl#72). lambda_1 and lambda_2 must be zero."
-        ))
+        throw(
+            ArgumentError(
+                "$(approximant(generator)) does not accept tidal parameters yet " *
+                    "(GravitationalWaves.jl#72). lambda_1 and lambda_2 must be zero."
+            )
+        )
     end
     return params
 end
@@ -62,7 +67,7 @@ function polarization_power(
         frequencies::AbstractRange{<:Real},
         sources,
         generator::AbstractWaveformGenerator
-)
+    )
     freq_range = range(
         Float64(first(frequencies));
         step = Float64(step(frequencies)),

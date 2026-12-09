@@ -5,26 +5,33 @@
 const _GIGAPARSEC = 1000 * MEGAPARSEC
 
 const _ASTROPHYSICAL_STRAIN_COEFFICIENT = 2 *
-                                          (GRAVITATIONAL_CONSTANT * SOLAR_MASS)^(5 / 3) /
-                                          (3 * π^(1 / 3) * SPEED_OF_LIGHT^2 *
-                                           _GIGAPARSEC^3 *
-                                           JULIAN_YEAR_SEC)
+    (GRAVITATIONAL_CONSTANT * SOLAR_MASS)^(5 / 3) /
+    (
+    3 * π^(1 / 3) * SPEED_OF_LIGHT^2 *
+        _GIGAPARSEC^3 *
+        JULIAN_YEAR_SEC
+)
 
 """`ϕ(M, x) = M^(11/3)/44 − (3/10) x² M^(5/3) + (1/2) x³ M^(2/3)`."""
 function _uniform_phi(total_mass::Real, component_mass::Real)
     return total_mass^(11 / 3) / 44 -
-           (3 / 10) * component_mass^2 * total_mass^(5 / 3) +
-           (1 / 2) * component_mass^3 * total_mass^(2 / 3)
+        (3 / 10) * component_mass^2 * total_mass^(5 / 3) +
+        (1 / 2) * component_mass^3 * total_mass^(2 / 3)
 end
 
 function _uniform_cumulative_mass_moment_scalar(
         total_mass::Real,
         minimum_component_mass::Real,
         maximum_component_mass::Real
-)
+    )
     lower = 2 * minimum_component_mass
-    total_mass <= lower && return zero(float(promote_type(
-        typeof(total_mass), typeof(minimum_component_mass), typeof(maximum_component_mass))))
+    total_mass <= lower && return zero(
+        float(
+            promote_type(
+                typeof(total_mass), typeof(minimum_component_mass), typeof(maximum_component_mass)
+            )
+        )
+    )
     transition = minimum_component_mass + maximum_component_mass
     upper = 2 * maximum_component_mass
     clipped = clamp(total_mass, lower, upper)
@@ -35,7 +42,7 @@ function _uniform_cumulative_mass_moment_scalar(
     else
         below_full = _uniform_phi(transition, minimum_component_mass) - origin
         above = _uniform_phi(transition, maximum_component_mass) -
-                _uniform_phi(clipped, maximum_component_mass)
+            _uniform_phi(clipped, maximum_component_mass)
         return density * (below_full + above)
     end
 end
@@ -51,26 +58,28 @@ function uniform_cumulative_mass_moment(
         total_mass::Real;
         minimum_component_mass::Real,
         maximum_component_mass::Real
-)
+    )
     minimum_component_mass >= 0 ||
         throw(ArgumentError("minimum_component_mass must be non-negative"))
     maximum_component_mass > minimum_component_mass ||
         throw(ArgumentError("maximum_component_mass must exceed minimum_component_mass"))
     return _uniform_cumulative_mass_moment_scalar(
-        total_mass, minimum_component_mass, maximum_component_mass)
+        total_mass, minimum_component_mass, maximum_component_mass
+    )
 end
 
 function uniform_cumulative_mass_moment(
         total_mass::AbstractArray{<:Real};
         minimum_component_mass::Real,
         maximum_component_mass::Real
-)
+    )
     minimum_component_mass >= 0 ||
         throw(ArgumentError("minimum_component_mass must be non-negative"))
     maximum_component_mass > minimum_component_mass ||
         throw(ArgumentError("maximum_component_mass must exceed minimum_component_mass"))
     return _uniform_cumulative_mass_moment_scalar.(
-        total_mass, minimum_component_mass, maximum_component_mass)
+        total_mass, minimum_component_mass, maximum_component_mass
+    )
 end
 
 function _redshift_quadrature(minimum_redshift, maximum_redshift, order)
@@ -99,16 +108,20 @@ function uniform_prior_mass_moments(
         maximum_component_mass::Real,
         alpha::Real = ISCO_ALPHA,
         redshift_quadrature_order::Integer = 64
-)
+    )
     !isempty(frequencies) && all(>(0), frequencies) ||
         throw(ArgumentError("frequencies must be non-empty and positive"))
     alpha > 0 || throw(ArgumentError("alpha must be positive"))
     redshift, _ = _redshift_quadrature(
-        minimum_redshift, maximum_redshift, redshift_quadrature_order)
-    cutoff = [alpha / (frequency * (1 + z) * SOLAR_MASS_IN_SECONDS)
-              for frequency in frequencies, z in redshift]
+        minimum_redshift, maximum_redshift, redshift_quadrature_order
+    )
+    cutoff = [
+        alpha / (frequency * (1 + z) * SOLAR_MASS_IN_SECONDS)
+            for frequency in frequencies, z in redshift
+    ]
     return uniform_cumulative_mass_moment(
-        cutoff; minimum_component_mass, maximum_component_mass)
+        cutoff; minimum_component_mass, maximum_component_mass
+    )
 end
 
 """
@@ -138,7 +151,7 @@ function InspiralBackground(
         alpha::Real = ISCO_ALPHA,
         redshift_quadrature_order::Integer = 64,
         cosmology_type::Type{C} = FlatLCDM
-) where {C <: AbstractCosmology}
+    ) where {C <: AbstractCosmology}
     freq_vec = Float64.(collect(frequencies))
     !isempty(freq_vec) && all(>(0), freq_vec) ||
         throw(ArgumentError("frequencies must be non-empty and positive"))
@@ -148,13 +161,20 @@ function InspiralBackground(
         throw(ArgumentError("maximum_component_mass must exceed minimum_component_mass"))
     alpha > 0 || throw(ArgumentError("alpha must be positive"))
     redshift, weights = _redshift_quadrature(
-        minimum_redshift, maximum_redshift, redshift_quadrature_order)
-    cutoff = [alpha / (frequency * (1 + z) * SOLAR_MASS_IN_SECONDS)
-              for frequency in freq_vec, z in redshift]
-    moments = Float64.(uniform_cumulative_mass_moment(
-        cutoff; minimum_component_mass, maximum_component_mass))
+        minimum_redshift, maximum_redshift, redshift_quadrature_order
+    )
+    cutoff = [
+        alpha / (frequency * (1 + z) * SOLAR_MASS_IN_SECONDS)
+            for frequency in freq_vec, z in redshift
+    ]
+    moments = Float64.(
+        uniform_cumulative_mass_moment(
+            cutoff; minimum_component_mass, maximum_component_mass
+        )
+    )
     return InspiralBackground{C, typeof(merger_rate)}(
-        merger_rate, freq_vec, redshift, weights, moments)
+        merger_rate, freq_vec, redshift, weights, moments
+    )
 end
 
 """
@@ -167,14 +187,16 @@ One-sided strain spectral density in Hz⁻¹,
 function spectral_density(
         model::InspiralBackground{C},
         Λ::NamedTuple
-) where {C <: AbstractCosmology}
+    ) where {C <: AbstractCosmology}
     cosmo = cosmology(C, Λ)
     rate = model.merger_rate(model.redshift, Λ)
     length(rate) == length(model.redshift) ||
         throw(DimensionMismatch("merger_rate must return one value per redshift node"))
-    integrand = [model.redshift_weights[node] * rate[node] /
-                 (E(cosmo, model.redshift[node]) * (1 + model.redshift[node])^(4 / 3))
-                 for node in eachindex(model.redshift)]
+    integrand = [
+        model.redshift_weights[node] * rate[node] /
+            (E(cosmo, model.redshift[node]) * (1 + model.redshift[node])^(4 / 3))
+            for node in eachindex(model.redshift)
+    ]
     contracted = model.moments * integrand
     coefficient = _ASTROPHYSICAL_STRAIN_COEFFICIENT / hubble_constant_si(Λ.H0)
     return coefficient .* model.frequencies .^ (-7 / 3) .* contracted

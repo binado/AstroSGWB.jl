@@ -23,7 +23,7 @@ function inner_product(
         effective_psd::AbstractVector{<:Real},
         observation_time::Real,
         df::Real
-)
+    )
     prefactor = 2 * year_to_second(observation_time) * df
     return prefactor * sum(a .* b ./ effective_psd .^ 2)
 end
@@ -51,9 +51,10 @@ function spectral_snr_squared(
         effective_psd::AbstractVector{<:Real},
         observation_time::Real,
         df::Real
-)
+    )
     return inner_product(
-        spectral_density, spectral_density, effective_psd, observation_time, df)
+        spectral_density, spectral_density, effective_psd, observation_time, df
+    )
 end
 
 """
@@ -67,13 +68,15 @@ function spectral_snr(
         effective_psd::AbstractVector{<:Real},
         observation_time::Real,
         df::Real
-)
-    return sqrt(spectral_snr_squared(
-        spectral_density,
-        effective_psd,
-        observation_time,
-        df
-    ))
+    )
+    return sqrt(
+        spectral_snr_squared(
+            spectral_density,
+            effective_psd,
+            observation_time,
+            df
+        )
+    )
 end
 
 """
@@ -89,7 +92,7 @@ function per_bin_snr_squared(
         noise::AbstractArray{<:Real},
         observation_time::Real,
         Δf
-)
+    )
     T = year_to_second(observation_time)
     return @. 2 * T * Δf * spectral_density^2 / noise^2
 end

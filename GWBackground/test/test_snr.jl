@@ -14,7 +14,7 @@ using Test
     @test spectral_snr_squared(s, eff, T_yr, df_bins) ≈ expected_sq
     @test spectral_snr(s, eff, T_yr, df_bins) ≈ sqrt(expected_sq)
     @test spectral_snr(s, eff, T_yr, df_bins) ≈
-          sqrt(spectral_snr_squared(s, eff, T_yr, df_bins))
+        sqrt(spectral_snr_squared(s, eff, T_yr, df_bins))
 
     T1_yr = 1.0
     T1_sec = year_to_second(T1_yr)

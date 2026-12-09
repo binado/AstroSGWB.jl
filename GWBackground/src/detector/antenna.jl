@@ -11,7 +11,7 @@ function antenna_pattern(
         right_ascension::Real,
         declination::Real,
         polarization_angle::Real
-)
+    )
     size(tensor) == (3, 3) ||
         throw(DimensionMismatch("response tensor must be 3×3"))
     hour = gmst - right_ascension
@@ -23,17 +23,17 @@ function antenna_pattern(
     dx = (
         tensor[1, 1] * x[1] + tensor[1, 2] * x[2] + tensor[1, 3] * x[3],
         tensor[2, 1] * x[1] + tensor[2, 2] * x[2] + tensor[2, 3] * x[3],
-        tensor[3, 1] * x[1] + tensor[3, 2] * x[2] + tensor[3, 3] * x[3]
+        tensor[3, 1] * x[1] + tensor[3, 2] * x[2] + tensor[3, 3] * x[3],
     )
     dy = (
         tensor[1, 1] * y[1] + tensor[1, 2] * y[2] + tensor[1, 3] * y[3],
         tensor[2, 1] * y[1] + tensor[2, 2] * y[2] + tensor[2, 3] * y[3],
-        tensor[3, 1] * y[1] + tensor[3, 2] * y[2] + tensor[3, 3] * y[3]
+        tensor[3, 1] * y[1] + tensor[3, 2] * y[2] + tensor[3, 3] * y[3],
     )
     plus = x[1] * dx[1] + x[2] * dx[2] + x[3] * dx[3] -
-           (y[1] * dy[1] + y[2] * dy[2] + y[3] * dy[3])
+        (y[1] * dy[1] + y[2] * dy[2] + y[3] * dy[3])
     cross = x[1] * dy[1] + x[2] * dy[2] + x[3] * dy[3] +
-            (y[1] * dx[1] + y[2] * dx[2] + y[3] * dx[3])
+        (y[1] * dx[1] + y[2] * dx[2] + y[3] * dx[3])
     return plus, cross
 end
 
@@ -47,13 +47,15 @@ function time_delay_from_geocenter(
         gmst::Real;
         right_ascension::Real,
         declination::Real
-)
+    )
     hour = gmst - right_ascension
     direction = (
         cos(declination) * cos(hour),
         -cos(declination) * sin(hour),
-        sin(declination)
+        sin(declination),
     )
-    return -(location[1] * direction[1] + location[2] * direction[2] +
-             location[3] * direction[3]) / SPEED_OF_LIGHT
+    return -(
+        location[1] * direction[1] + location[2] * direction[2] +
+            location[3] * direction[3]
+    ) / SPEED_OF_LIGHT
 end

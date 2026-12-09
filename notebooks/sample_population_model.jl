@@ -10,15 +10,15 @@ begin
     Pkg.activate(@__DIR__)
     Pkg.instantiate()
     using GWBackground:
-                        DEFAULT_Z_GRID,
-                        FlatLCDM,
-                        cosmology,
-                        OrderedUniformSourceMassPair,
-                        AlignedSpinChiSimple,
-                        MadauDickinsonSourceFrame,
-                        RedshiftInterpolatedDistribution,
-                        distance_and_volume_grid,
-                        luminosity_distance
+        DEFAULT_Z_GRID,
+        FlatLCDM,
+        cosmology,
+        OrderedUniformSourceMassPair,
+        AlignedSpinChiSimple,
+        MadauDickinsonSourceFrame,
+        RedshiftInterpolatedDistribution,
+        distance_and_volume_grid,
+        luminosity_distance
     using BackgroundCosmology: AbstractCosmology
     using GWDistributions: DefaultBBHMassPair
     using Distributions: Uniform, product_distribution, ProductNamedTupleDistribution
@@ -79,56 +79,62 @@ begin
             cosmo::AbstractCosmology,
             Λ::NamedTuple;
             z_grid::AbstractVector{<:Real} = DEFAULT_Z_GRID
-    )
+        )
         grid = distance_and_volume_grid(cosmo, z_grid)
         z_d = RedshiftInterpolatedDistribution(
             MadauDickinsonSourceFrame(γ = Λ.γ, κ = Λ.κ, zpeak = Λ.zpeak, R₀ = Λ.R₀),
             grid.differential_comoving_volume,
-            z_grid)
+            z_grid
+        )
         spin = AlignedSpinChiSimple(a_max = Λ.a_max)
-        return product_distribution((
-            mass = OrderedUniformSourceMassPair(; low = Λ.m_low, high = Λ.m_high),
-            redshift = z_d,
-            χ₁ = spin,
-            χ₂ = spin,
-            Λ₁ = Uniform(0.0, Λ.lambda_max),
-            Λ₂ = Uniform(0.0, Λ.lambda_max)
-        ))
+        return product_distribution(
+            (
+                mass = OrderedUniformSourceMassPair(; low = Λ.m_low, high = Λ.m_high),
+                redshift = z_d,
+                χ₁ = spin,
+                χ₂ = spin,
+                Λ₁ = Uniform(0.0, Λ.lambda_max),
+                Λ₂ = Uniform(0.0, Λ.lambda_max),
+            )
+        )
     end
 
     function bbh_prior(
             cosmo::AbstractCosmology,
             Λ::NamedTuple;
             z_grid::AbstractVector{<:Real} = DEFAULT_Z_GRID
-    )
+        )
         grid = distance_and_volume_grid(cosmo, z_grid)
         z_d = RedshiftInterpolatedDistribution(
             MadauDickinsonSourceFrame(γ = Λ.γ, κ = Λ.κ, zpeak = Λ.zpeak, R₀ = Λ.R₀),
             grid.differential_comoving_volume,
-            z_grid)
+            z_grid
+        )
         spin = AlignedSpinChiSimple(a_max = Λ.a_max)
-        return product_distribution((
-            mass = DefaultBBHMassPair(;
-                α1 = Λ.α1,
-                α2 = Λ.α2,
-                m_break = Λ.m_break,
-                μ1 = Λ.μ1,
-                σ1 = Λ.σ1,
-                μ2 = Λ.μ2,
-                σ2 = Λ.σ2,
-                m1_low = Λ.m1_low,
-                δm1 = Λ.δm1,
-                λ0 = Λ.λ0,
-                λ1 = Λ.λ1,
-                βq = Λ.βq,
-                m2_low = Λ.m2_low,
-                δm2 = Λ.δm2,
-                m_high = Λ.m_high
-            ),
-            redshift = z_d,
-            χ₁ = spin,
-            χ₂ = spin
-        ))
+        return product_distribution(
+            (
+                mass = DefaultBBHMassPair(;
+                    α1 = Λ.α1,
+                    α2 = Λ.α2,
+                    m_break = Λ.m_break,
+                    μ1 = Λ.μ1,
+                    σ1 = Λ.σ1,
+                    μ2 = Λ.μ2,
+                    σ2 = Λ.σ2,
+                    m1_low = Λ.m1_low,
+                    δm1 = Λ.δm1,
+                    λ0 = Λ.λ0,
+                    λ1 = Λ.λ1,
+                    βq = Λ.βq,
+                    m2_low = Λ.m2_low,
+                    δm2 = Λ.δm2,
+                    m_high = Λ.m_high
+                ),
+                redshift = z_d,
+                χ₁ = spin,
+                χ₂ = spin,
+            )
+        )
     end
 end
 
@@ -148,7 +154,7 @@ begin
             m_low = 1.1,
             m_high = 2.5,
             a_max = 0.99,
-            lambda_max = 5000.0
+            lambda_max = 5000.0,
         )
     end
 
@@ -175,7 +181,7 @@ begin
             m2_low = 4.75,
             δm2 = 5.0,
             m_high = 300.0,
-            a_max = 0.99
+            a_max = 0.99,
         )
     end
 
@@ -188,7 +194,7 @@ begin
             χ₁ = :chi_1,
             χ₂ = :chi_2,
             Λ₁ = :lambda_1,
-            Λ₂ = :lambda_2
+            Λ₂ = :lambda_2,
         )
     end
 
@@ -199,7 +205,7 @@ begin
             redshift = :redshift,
             luminosity_distance = :luminosity_distance,
             χ₁ = :chi_1,
-            χ₂ = :chi_2
+            χ₂ = :chi_2,
         )
     end
 
@@ -255,7 +261,7 @@ and avoids the 100k per-event `NamedTuple`s (and per-event `mass` vectors) that
 `rand(d, (n,))` allocates.
 """
 function sample_columns(d::ProductNamedTupleDistribution, n::Integer)
-    map(component -> rand(component, n), d.dists)
+    return map(component -> rand(component, n), d.dists)
 end
 
 # ╔═╡ 0feb8a65-c358-4449-828d-78198f26d18d
@@ -295,8 +301,10 @@ begin
         colpos = (idx - 1) % 2 + 1
         col = samples[!, param]
         xscale = get(xscales, param, identity)
-        ax = Axis(fig[row, colpos]; title = string(param), xscale = xscale,
-            ylabel = "density")
+        ax = Axis(
+            fig[row, colpos]; title = string(param), xscale = xscale,
+            ylabel = "density"
+        )
         if xscale === identity
             density!(ax, col)
         else
@@ -321,7 +329,7 @@ begin
     # Rename internal columns to bilby conventions
     output_df = rename(samples, pairs(bilby_names)...)
     CSV.write(output_path, output_df; delim = ' ')
-    @info "wrote injection file" path=abspath(output_path) rows=nrow(output_df)
+    @info "wrote injection file" path = abspath(output_path) rows = nrow(output_df)
     output_path
 end
 

@@ -51,21 +51,21 @@ module GWBackgroundInference
 
 include("InferenceImpl.jl")
 using .InferenceImpl:
-                      forward_model,
-                      gwbackground_importance_turing_model,
-                      gwbackground_turing_model,
-                      AbstractAverageMode,
-                      AnalyticInclination,
-                      CatalogInclination
+    forward_model,
+    gwbackground_importance_turing_model,
+    gwbackground_turing_model,
+    AbstractAverageMode,
+    AnalyticInclination,
+    CatalogInclination
 
 export forward_model,
-       gwbackground_importance_turing_model,
-       gwbackground_turing_model,
-       AbstractAverageMode,
-       AnalyticInclination,
-       CatalogInclination,
-       NETCDF_PARAMETER_NAMES,
-       rename_posterior_for_netcdf
+    gwbackground_importance_turing_model,
+    gwbackground_turing_model,
+    AbstractAverageMode,
+    AnalyticInclination,
+    CatalogInclination,
+    NETCDF_PARAMETER_NAMES,
+    rename_posterior_for_netcdf
 
 include("netcdf_names.jl")
 using .NetCDFNames: NETCDF_PARAMETER_NAMES

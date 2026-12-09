@@ -4,7 +4,7 @@ function frequency_bin_width(frequencies::AbstractVector{<:Real})
     df = f[2] - f[1]
     for k in 2:length(f)
         d = f[k] - f[k - 1]
-        tol = 1e-6 * max(abs(df), 1.0)
+        tol = 1.0e-6 * max(abs(df), 1.0)
         abs(d - df) > tol && throw(
             ArgumentError("frequencies must be uniformly spaced for gaussian_bin_scale"),
         )
@@ -21,7 +21,7 @@ function gaussian_bin_scale(;
         effective_psd::AbstractVector{<:Real},
         frequencies::AbstractVector{<:Real},
         observation_time::Real
-)
+    )
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
     df = frequency_bin_width(frequencies)
     duration = year_to_second(observation_time)
@@ -39,7 +39,7 @@ function pair_cross_power_std(
         psd_b::AbstractVector{<:Real},
         frequencies::AbstractVector{<:Real};
         observation_time::Real
-)
+    )
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
     df = frequency_bin_width(frequencies)
     duration = year_to_second(observation_time)
@@ -56,7 +56,7 @@ function network_cross_power_std(
         effective_psd::AbstractVector{<:Real},
         frequencies::AbstractVector{<:Real};
         observation_time::Real
-)
+    )
     return gaussian_bin_scale(;
         effective_psd = effective_psd,
         frequencies = frequencies,

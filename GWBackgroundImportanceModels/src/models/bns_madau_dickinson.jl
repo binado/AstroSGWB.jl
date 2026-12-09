@@ -17,16 +17,17 @@ re-referenced to the fiducial GW distance by [`apply_gw_distance_correction!`](@
 two must be applied together.
 """
 struct BNSMadauDickinsonImportanceModel{
-    C <: AbstractCosmology, P <: AbstractPropagation}
+        C <: AbstractCosmology, P <: AbstractPropagation,
+    }
     z_grid::Vector{Float64}
     proposal_log_pdf::Vector{Float64}
     log_Ξ_fid::Vector{Float64}
 end
 
 const _NON_GR_FIDUCIAL_NOTICE = "BNS model: non-GR fiducial propagation; log-weights " *
-                                "carry the +2 log Ξ_fid term — the polarization-power matrix must " *
-                                "have been passed through apply_gw_distance_correction! " *
-                                "at the same fiducials"
+    "carry the +2 log Ξ_fid term — the polarization-power matrix must " *
+    "have been passed through apply_gw_distance_correction! " *
+    "at the same fiducials"
 
 """
     prepare_bns_madau_dickinson_model(samples, fiducials, C, P; z_grid=DEFAULT_Z_GRID)
@@ -53,26 +54,35 @@ function prepare_bns_madau_dickinson_model(
         ::Type{C},
         ::Type{P};
         z_grid::AbstractVector{<:Real} = DEFAULT_Z_GRID
-) where {C <: AbstractCosmology, P <: AbstractPropagation}
+    ) where {C <: AbstractCosmology, P <: AbstractPropagation}
     z = samples.redshift
     zg = collect(Float64, z_grid)
     # BackgroundCosmology.distance_and_volume_grid does not check its grid.
     # The BNS adapter still rejects a grid that is empty, negative, or not
     # strictly increasing, which is the precondition that package documents.
     isempty(zg) && throw(ArgumentError("redshift grid must contain at least one node"))
-    zg[1] >= 0 || throw(ArgumentError(
-        "redshift grid must be non-negative; got $(zg[1])"))
+    zg[1] >= 0 || throw(
+        ArgumentError(
+            "redshift grid must be non-negative; got $(zg[1])"
+        )
+    )
     for i in 2:length(zg)
-        zg[i] > zg[i - 1] || throw(ArgumentError(
-            "redshift grid must be strictly increasing"))
+        zg[i] > zg[i - 1] || throw(
+            ArgumentError(
+                "redshift grid must be strictly increasing"
+            )
+        )
     end
 
     # DataInterpolations throws outside the grid. Report this as a model-setup error
     # before preparing proposal values. `all` on an empty collection is `true`, so
     # preparing against an empty sample set still works.
-    all(zg[1] .<= z .<= zg[end]) || throw(ArgumentError(
-        "proposal redshifts must lie inside the integration grid " *
-        "[$(zg[1]), $(zg[end])]; got extrema $(extrema(z))"))
+    all(zg[1] .<= z .<= zg[end]) || throw(
+        ArgumentError(
+            "proposal redshifts must lie inside the integration grid " *
+                "[$(zg[1]), $(zg[end])]; got extrema $(extrema(z))"
+        )
+    )
 
     proposal_log_pdf = _bns_grid_terms(C, fiducials, zg, z).log_p::Vector{Float64}
 
@@ -86,7 +96,7 @@ function prepare_bns_madau_dickinson_model(
     # that forgets `apply_gw_distance_correction!` under a non-GR fiducial is wrong by
     # Ξ_fid² with no error. Never fires on a Ξ₀ = 1 corpus.
     if any(!iszero, log_Ξ_fid)
-        @info _NON_GR_FIDUCIAL_NOTICE Ξ_fid=extrema(exp, log_Ξ_fid)
+        @info _NON_GR_FIDUCIAL_NOTICE Ξ_fid = extrema(exp, log_Ξ_fid)
     end
 
     return BNSMadauDickinsonImportanceModel{C, P}(zg, proposal_log_pdf, log_Ξ_fid)
@@ -110,14 +120,16 @@ function _bns_grid_terms(
         Λ::NamedTuple,
         zg::AbstractVector{<:Real},
         z::AbstractVector{<:Real}
-) where {C <: AbstractCosmology}
+    ) where {C <: AbstractCosmology}
     g = distance_and_volume_grid(cosmology(C, Λ), zg)
     source_model = MadauDickinsonSourceFrame(
-        γ = Λ.γ, κ = Λ.κ, zpeak = Λ.zpeak, R₀ = Λ.R₀)
+        γ = Λ.γ, κ = Λ.κ, zpeak = Λ.zpeak, R₀ = Λ.R₀
+    )
     # One cosmology pass: reuse `g` for `d_L` below; the volume-array constructor
     # does not recompute `distance_and_volume_grid`.
     redshift_dist = RedshiftInterpolatedDistribution(
-        source_model, g.differential_comoving_volume, zg)
+        source_model, g.differential_comoving_volume, zg
+    )
     Z = normalizer(redshift_dist)
     p = _linear_interpolate(redshift_dist.dist.y, zg, z)
     # No underflow floor, matching astrogwb's `logpdf = log(pdf) - log(integral)`. The
@@ -135,7 +147,7 @@ function _linear_interpolate(
         values::AbstractVector,
         grid::AbstractVector{<:Real},
         points::AbstractVector{<:Real}
-)
+    )
     isempty(points) && return similar(values, 0)
     return LinearInterpolation(values, grid)(points)
 end
@@ -153,17 +165,22 @@ Gpc⁻³ yr⁻¹. A missing key is a `KeyError` here, on the first evaluation.
 function (model::BNSMadauDickinsonImportanceModel{C, P})(
         Λ::NamedTuple,
         samples
-) where {C <: AbstractCosmology, P <: AbstractPropagation}
-    length(samples.redshift) == length(model.proposal_log_pdf) || throw(DimensionMismatch(
-        "model was prepared for $(length(model.proposal_log_pdf)) samples but got " *
-        "$(length(samples.redshift))"))
+    ) where {C <: AbstractCosmology, P <: AbstractPropagation}
+    length(samples.redshift) == length(model.proposal_log_pdf) || throw(
+        DimensionMismatch(
+            "model was prepared for $(length(model.proposal_log_pdf)) samples but got " *
+                "$(length(samples.redshift))"
+        )
+    )
 
     z = samples.redshift
     t = _bns_grid_terms(C, Λ, model.z_grid, z)
     log_Ξ_θ = log_gw_em_distance_ratio.(z, Ref(propagation(P, Λ)))
     log_weights = @. t.log_p - model.proposal_log_pdf +
-                     2 * (log(samples.luminosity_distance) - log(t.d_l) - log_Ξ_θ +
-                      model.log_Ξ_fid)
+        2 * (
+        log(samples.luminosity_distance) - log(t.d_l) - log_Ξ_θ +
+            model.log_Ξ_fid
+    )
 
     rate = t.norm
     return (rate, log_weights)
