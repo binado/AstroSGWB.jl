@@ -38,6 +38,7 @@ module GWBackground
 
 using Distributions
 using FastGaussQuadrature: gausslegendre
+using LinearAlgebra
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
@@ -62,6 +63,7 @@ include("detector/antenna.jl")
 include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
+include("likelihood.jl")
 include("spectral_density.jl")
 include("snr.jl")
 
@@ -78,7 +80,16 @@ export SGWBCatalog,
        relative_ess,
        total_merger_rate,
        intensity_second_moment,
-       importance_relative_ess
+       importance_relative_ess,
+       DiagonalGaussianLikelihood,
+       DenseGaussianLikelihood,
+       mean_cross_power,
+       covariance,
+       log_likelihood,
+       amplitude_weights,
+       amplitude_estimate,
+       amplitude_variance,
+       cross_correlation_estimator
 
 # Detector network. The overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
@@ -96,6 +107,8 @@ export Detector,
        pairwise_overlap_reduction_function,
        NORMALIZED_ORF_SCALE,
        Network,
+       SkySample,
+       generalized_overlap_reduction_function,
        load_detector,
        select_network,
        pairs,

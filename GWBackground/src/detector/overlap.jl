@@ -4,10 +4,30 @@
 
 const NORMALIZED_ORF_SCALE = 5 / 2
 
-struct _IsotropicSky
+"""
+    SkySample(right_ascension, declination, weight)
+
+Isotropic sky directions in radians. `weight` sums to one and is the measure
+`dΩ / 4π`. Generalized overlaps are a function of this sample, so two calls
+with the same sample agree without sharing a random stream.
+"""
+struct SkySample
     right_ascension::Vector{Float64}
     declination::Vector{Float64}
     weight::Vector{Float64}
+end
+
+function SkySample(
+        right_ascension::AbstractVector{<:Real},
+        declination::AbstractVector{<:Real},
+        weight::AbstractVector{<:Real}
+)
+    length(right_ascension) == length(declination) == length(weight) ||
+        throw(DimensionMismatch("sky coordinates and weights must have the same length"))
+    weights = Float64.(weight)
+    abs(sum(weights) - 1) < 1.0e-8 ||
+        throw(ArgumentError("sky weights must sum to 1"))
+    return SkySample(Float64.(right_ascension), Float64.(declination), weights)
 end
 
 function _isotropic_sky(n_mu::Integer, n_phi::Integer)
@@ -28,13 +48,17 @@ function _isotropic_sky(n_mu::Integer, n_phi::Integer)
             k += 1
         end
     end
-    return _IsotropicSky(right_ascension, declination, weight)
+    return SkySample(right_ascension, declination, weight)
 end
 
 const _SKY = _isotropic_sky(48, 96)
 
-function _sky_antenna(tensor::AbstractMatrix{<:Real}, location::NTuple{3, <:Real})
-    n = length(_SKY.weight)
+function _sky_antenna(
+        tensor::AbstractMatrix{<:Real},
+        location::NTuple{3, <:Real},
+        sky::SkySample = _SKY
+)
+    n = length(sky.weight)
     plus = Vector{Float64}(undef, n)
     cross = Vector{Float64}(undef, n)
     delay = Vector{Float64}(undef, n)
@@ -42,14 +66,14 @@ function _sky_antenna(tensor::AbstractMatrix{<:Real}, location::NTuple{3, <:Real
         plus[k],
         cross[k] = antenna_pattern(
             tensor, 0.0;
-            right_ascension = _SKY.right_ascension[k],
-            declination = _SKY.declination[k],
+            right_ascension = sky.right_ascension[k],
+            declination = sky.declination[k],
             polarization_angle = 0.0
         )
         delay[k] = time_delay_from_geocenter(
             location, 0.0;
-            right_ascension = _SKY.right_ascension[k],
-            declination = _SKY.declination[k]
+            right_ascension = sky.right_ascension[k],
+            declination = sky.declination[k]
         )
     end
     return plus, cross, delay
@@ -65,13 +89,14 @@ Elevation and both arm tilts enter through [`response_tensor`](@ref) and
 function isotropic_overlap_reduction_function(
         frequencies::AbstractVector{<:Real},
         first::DetectorGeometry,
-        second::DetectorGeometry
+        second::DetectorGeometry,
+        sky::SkySample = _SKY
 )
-    plus_1, cross_1, delay_1 = _sky_antenna(response_tensor(first), detector_location(first))
-    plus_2, cross_2, delay_2 = _sky_antenna(response_tensor(second), detector_location(second))
+    plus_1, cross_1, delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
+    plus_2, cross_2, delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
     geometric = @. plus_1 * plus_2 + cross_1 * cross_2
     relative_delay = delay_1 .- delay_2
-    weight = _SKY.weight
+    weight = sky.weight
     out = Vector{Float64}(undef, length(frequencies))
     for (i, frequency) in enumerate(frequencies)
         acc = 0.0
@@ -81,6 +106,52 @@ function isotropic_overlap_reduction_function(
         out[i] = NORMALIZED_ORF_SCALE * acc
     end
     return out
+end
+
+"""
+    generalized_overlap_reduction_function(frequencies, detectors, sky) -> Array{Float64,4}
+
+`Γ[p, k, q, l]`, the sky average of the product of pair responses on `sky`.
+The average is `4 ∫ dΩ/4π`, matching the unpolarized Stokes `II` overlap.
+"""
+function generalized_overlap_reduction_function(
+        frequencies::AbstractVector{<:Real},
+        detectors::AbstractVector{<:Detector},
+        sky::SkySample
+)
+    geometries = [detector_geometry(detector) for detector in detectors]
+    antenna = [_sky_antenna(response_tensor(geometry), detector_location(geometry), sky)
+               for geometry in geometries]
+    pair_list = pairs(Network(detectors))
+    by_name = Dict(detector.name => i for (i, detector) in enumerate(detectors))
+    nfreq = length(frequencies)
+    npair = length(pair_list)
+    response = zeros(npair, nfreq, length(sky.weight))
+    for (p, (name_a, name_b)) in enumerate(pair_list)
+        plus_a, cross_a, delay_a = antenna[by_name[name_a]]
+        plus_b, cross_b, delay_b = antenna[by_name[name_b]]
+        geometric = @. plus_a * plus_b + cross_a * cross_b
+        relative_delay = delay_a .- delay_b
+        for (k, frequency) in enumerate(frequencies)
+            @inbounds for direction in eachindex(geometric)
+                response[p, k, direction] = geometric[direction] *
+                                            cos(2π * frequency * relative_delay[direction])
+            end
+        end
+    end
+    overlap = zeros(npair, nfreq, npair, nfreq)
+    for direction in eachindex(sky.weight)
+        weight = 4 * sky.weight[direction]
+        for p in 1:npair, k in 1:nfreq
+
+            left = weight * response[p, k, direction]
+            for q in 1:npair, l in 1:nfreq
+
+                overlap[p, k, q, l] += left * response[q, l, direction]
+            end
+        end
+    end
+    return overlap
 end
 
 """
