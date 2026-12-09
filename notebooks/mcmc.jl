@@ -32,7 +32,7 @@ The canonical adapter is `BNSMadauDickinsonImportanceModel{C, P}` from
 
 - **`model(Λ, samples) -> (rate, log_weights)`** — inlines the redshift log-ratio, importance weights, and rate normalization. For this BNS population the Λ-independent mass/spin/tidal priors cancel exactly, so only the redshift + distance/propagation terms survive.
 
-Hyperparameter *names* are declared by `bns_hyperprior` / `bns_hyperprior_amplitude_marginalized`
+Hyperparameter *names* are declared by `bns_hyperprior`
 (and the hyperprior distributions below): a name the
 model reads but the prior omits throws a `KeyError` on `Λ.name` at the first evaluation.
 """
@@ -68,17 +68,6 @@ begin
     detnames = [:S1, :R1, :C1]
     detectors = map(Detector ∘ string, detnames)
     sample_only = (:H0,)
-
-    # Likelihood: `"default"` samples every name in `sample_only`;
-    # `"amplitude_marginalized"` integrates `amplitude_parameter` out of the Gaussian
-    # likelihood and reconstructs it in post-processing. The marginalized parameter must
-    # be one of `GWBackgroundImportanceModels.AMPLITUDE_PARAMETERS` (`:H0` or `:R₀`) and must
-    # *not* be in `sample_only` -- it gets no latent variable at all, though it does end
-    # up in the saved posterior.
-    likelihood = "default"
-    amplitude_parameter = nothing   # e.g. :H0
-    amplitude_num_nodes = 1024
-    amplitude_prior_span_sigma = 10.0
 
     seed = 42
     @info "seeding RNG" rng_seed = seed
@@ -122,7 +111,7 @@ begin
     )
 
     # Edit hyperprior bounds here (order: cosmology, then population). Distributions live
-    # here; `bns_hyperprior` / `bns_hyperprior_amplitude_marginalized` declare the `~` layout.
+    # here; `bns_hyperprior` declares the `~` layout.
     hyperprior_dists = (
         H0 = Uniform(20.0, 140.0),
         Ωm = Uniform(0.05, 0.95),
@@ -175,38 +164,20 @@ begin
     samples = (redshift = [reference_redshift, 0.2],)
     polarization_power = reference.intensity
     resolved_average_mode = AnalyticInclination()
+    npair = length(detector_pairs(Network(detectors)))
     signal = let
         provisional = DiagonalGaussianLikelihood(
-            model, detectors, frequencies, zeros(3, length(frequencies));
+            model, detectors, frequencies, zeros(npair, length(frequencies));
             observation_time)
         mean_cross_power(provisional, fiducials)
     end
     pair_likelihood = DiagonalGaussianLikelihood(
         model, detectors, frequencies, signal; observation_time)
-    eff_psd = effective_psd(frequencies, detectors)
+    eff_psd = effective_psd(detectors, frequencies)
     # S2: the prior declares the hyperparameter names; there is no model to ask.
     order = keys(hyperprior_dists)
     @info order
     sample_only_tup = sample_only === nothing ? nothing : Tuple(sample_only)
-
-    # Everything the marginalized likelihood needs, built once so the model and the
-    # post-processing reconstruction cannot be paired with different conditionals.
-    amplitude = if likelihood == "amplitude_marginalized"
-        scalings = bns_amplitude_scalings(amplitude_parameter)
-        amplitude_prior = hyperprior[amplitude_parameter]
-        (;
-            name = amplitude_parameter,
-            fiducial = NamedTuple{(amplitude_parameter,)}((fiducials[amplitude_parameter],)),
-            prior = amplitude_prior,
-            scalings.amplitude_fn,
-            scalings.merger_rate_fn,
-            grid = quadrature_grid(amplitude_prior;
-                num_nodes = amplitude_num_nodes,
-                span_sigma = amplitude_prior_span_sigma)
-        )
-    else
-        nothing
-    end
 
     @info "catalog loaded" n_frequency_bins=length(frequencies) n_proposal_samples=length(
         samples.redshift,
@@ -215,19 +186,14 @@ begin
     mkpath(output_dir)
     timestamp = format(now(), "yyyymmdd-HHMMSS")
     det_suffix = join((d.name for d in detectors), ",")
-    # The *saved* parameters: under marginalization the chain carries one parameter NUTS
-    # never proposed.
-    saved_params = amplitude === nothing ? sample_only :
-                   (sample_only === nothing ? (amplitude.name,) :
-                    (sample_only..., amplitude.name))
-    params_suffix = saved_params === nothing ? "all" : join(saved_params, "-")
+    params_suffix = sample_only === nothing ? "all" : join(sample_only, "-")
     base = "$(output_prefix)-$(params_suffix)-det=$(det_suffix)-seed$(seed)-$(timestamp)"
     output_nc = joinpath(output_dir, "$base.nc")
     output_toml = joinpath(output_dir, "$base.toml")
 
     # Reproducible record of this run's settings, dumped on a successful run.
     run_config = MCMCConfig(
-        3,
+        4,
         catalog_path,
         string.(detnames),
         seed,
@@ -241,10 +207,6 @@ begin
         ),
         Dict{Symbol, Float64}(k => Float64(v) for (k, v) in pairs(fiducials)),
         sample_only_tup === nothing ? nothing : collect(Symbol, sample_only_tup),
-        likelihood,
-        amplitude_parameter,
-        amplitude_num_nodes,
-        amplitude_prior_span_sigma,
         output_dir,
         output_prefix
     )
@@ -267,7 +229,7 @@ function plot_fiducial_omega_gw(model, fiducials, frequencies, eff_psd, observat
     snr = spectral_snr(
         Sh0,
         eff_psd,
-        year_to_second(observation_time),
+        observation_time,
         df
     )
 
@@ -312,52 +274,15 @@ begin
     sampled_prior = sample_only_tup === nothing ?
                     Base.structdiff(hyperprior, (; R₀ = hyperprior.R₀)) :
                     NamedTuple{sample_only_tup}(hyperprior)
-    # Under the marginalized likelihood the amplitude parameter is neither a latent nor a
-    # conditioned value: the model pins it internally to build the template.
-    if amplitude !== nothing
-        sampled_prior = Base.structdiff(sampled_prior, amplitude.fiducial)
-    end
-    model_prior = amplitude === nothing ? hyperprior :
-                  Base.structdiff(hyperprior, amplitude.fiducial)
     @model function catalog_prior(dists)
         H0 ~ dists.H0
         Ωm ~ dists.Ωm
         R₀ ~ dists.R₀
         return (; H0, Ωm, R₀)
     end
-    @model function catalog_prior_without_H0(dists)
-        Ωm ~ dists.Ωm
-        R₀ ~ dists.R₀
-        return (; Ωm, R₀)
-    end
-    @model function catalog_prior_without_R₀(dists)
-        H0 ~ dists.H0
-        Ωm ~ dists.Ωm
-        return (; H0, Ωm)
-    end
-    prior_model = if amplitude === nothing
-        catalog_prior(hyperprior)
-    elseif amplitude.name == :H0
-        catalog_prior_without_H0(hyperprior)
-    else
-        catalog_prior_without_R₀(hyperprior)
-    end
+    prior_model = catalog_prior(hyperprior)
     fixed = Base.structdiff((; H0 = fiducials.H0, Ωm = fiducials.Ωm, R₀ = fiducials.R₀), sampled_prior)
-    if amplitude !== nothing
-        fixed = Base.structdiff(fixed, amplitude.fiducial)
-    end
-    unconditioned = if amplitude === nothing
-        gwbackground_turing_model(pair_likelihood, prior_model)
-    else
-        gwbackground_diagonal_marginal_turing_model(
-            pair_likelihood,
-            prior_model,
-            amplitude.fiducial,
-            amplitude.prior,
-            amplitude.grid
-        )
-    end
-    turing_model = unconditioned | fixed
+    turing_model = gwbackground_turing_model(pair_likelihood, prior_model) | fixed
     nuts = Turing.NUTS(
         sampler.nadapts,
         sampler.target_acceptance;
@@ -394,38 +319,6 @@ md"""
 begin
     if chain !== nothing
         write_chain = chain
-        if amplitude !== nothing
-            # Post-processing against the saved chain alone -- no catalog, no
-            # (nfreq, nsamples) contraction. Seeded distinctly from the sampler because
-            # these are fresh draws from the conditional.
-            @info "reconstructing marginalized parameter" parameter = amplitude.name
-            reconstruction = reconstruct_amplitude(
-                Random.Xoshiro(seed + 1),
-                Array(write_chain[Parameter(@varname(amplitude_mle))]),
-                Array(write_chain[Parameter(@varname(template_optimal_snr))]),
-                Array(write_chain[Parameter(@varname(template_merger_rate))]);
-                amplitude.amplitude_fn,
-                amplitude.merger_rate_fn,
-                prior = amplitude.prior,
-                fiducial = only(amplitude.fiducial),
-                grid = amplitude.grid
-            )
-            min_nodes = minimum(reconstruction.quadrature_effective_nodes)
-            min_nodes < 30 &&
-                @warn "quadrature grid may not resolve the conditional posterior; increase amplitude_num_nodes" min_effective_nodes=min_nodes threshold=30
-            write_chain = merge_into_posterior(
-                write_chain,
-                merge(
-                    NamedTuple{(amplitude.name,)}((reconstruction.parameter,)),
-                    (;
-                        reconstruction.total_merger_rate,
-                        reconstruction.quadrature_effective_nodes
-                    )
-                )
-            )
-            @info "reconstruction done" min_effective_nodes=min_nodes reconstructed=extrema(reconstruction.parameter)
-        end
-
         @info "writing chain to netCDF" path = output_nc
         # Unicode hyperparameter names become ASCII at the file boundary only.
         idata = InferenceObjects.convert_to_inference_data(rename_posterior_for_netcdf(write_chain))
@@ -485,26 +378,23 @@ begin
                         CatalogModel,
                         DiagonalGaussianLikelihood,
                         FlatLCDM,
+                        Network,
                         ReferenceCatalog,
+                        detector_pairs,
                         luminosity_distance,
                         mean_cross_power,
                         spectral_density,
-                        year_to_second,
                         Ωgw
     using GWBackgroundImportanceModels:
                                         prepare_bns_madau_dickinson_model,
-                                        bns_amplitude_scalings,
                                         bns_hyperprior,
-                                        bns_hyperprior_amplitude_marginalized,
                                         ModifiedPropagation,
                                         apply_gw_distance_correction,
                                         propagation
     using GWBackgroundInference: gwbackground_turing_model,
-                                 gwbackground_diagonal_marginal_turing_model,
                                  gwbackground_importance_turing_model,
-                                 gwbackground_amplitude_marginalized_turing_model,
-                                 forward_model, quadrature_grid, reconstruct_amplitude,
-                                 rename_posterior_for_netcdf, merge_into_posterior
+                                 forward_model,
+                                 rename_posterior_for_netcdf
     using GWBackgroundInference: MCMCConfig, SamplerConfig, save_config
     using Distributions: Uniform
     using InferenceObjects: InferenceObjects

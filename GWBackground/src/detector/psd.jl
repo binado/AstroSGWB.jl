@@ -1,5 +1,3 @@
-using DataInterpolations: LinearInterpolation
-
 """
 Tabulated power spectral density S(f) loaded from a two-column text file (Hz, PSD or ASD).
 """

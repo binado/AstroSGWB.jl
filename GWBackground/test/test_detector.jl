@@ -17,7 +17,7 @@ using GWBackground:
                     network_cross_power_std,
                     overlap_reduction_function,
                     pair_cross_power_std,
-                    pairs,
+                    detector_pairs,
                     pairwise_overlap_reduction_function,
                     response_tensor,
                     select_network,
@@ -43,12 +43,12 @@ using Test
             ref = Vector{Float64}(vec(data[key]))
             d1 = Detector(n1)
             d2 = Detector(n2)
-            jl = overlap_reduction_function(freqs, d1, d2)
+            jl = overlap_reduction_function(d1, d2, freqs)
             @test size(jl) == size(ref)
             @test jl≈ref atol=1.0e-4 rtol=1.0e-6
         end
         dets = [Detector("H1"), Detector("L1"), Detector("V1")]
-        pw = pairwise_overlap_reduction_function(freqs, dets)
+        pw = pairwise_overlap_reduction_function(dets, freqs)
         @test pw[1, 2, :]≈Vector{Float64}(vec(data["H1_L1"])) atol=1.0e-4 rtol=1.0e-6
         @test pw[1, 3, :]≈Vector{Float64}(vec(data["H1_V1"])) atol=1.0e-4 rtol=1.0e-6
         @test pw[2, 3, :]≈Vector{Float64}(vec(data["L1_V1"])) atol=1.0e-4 rtol=1.0e-6
@@ -84,13 +84,13 @@ end
     d1 = Detector("H1")
     d2 = Detector("L1")
     f = collect(range(20.0; step = 20.0, length = 16))
-    eff = effective_psd(f, [d1, d2])
+    eff = effective_psd([d1, d2], f)
     @test length(eff) == length(f)
     @test all(isfinite, eff) && all(eff .> 0)
     scale = gaussian_bin_scale(;
         effective_psd = eff,
         frequencies = f,
-        observation_time_sec = 3.15576e7
+        observation_time = 1.0
     )
     @test length(scale) == length(f)
     @test all(isfinite, scale) && all(scale .> 0)
@@ -125,12 +125,27 @@ end
         right_ascension = 1.2, declination = -0.4
     )
     @test abs(delay) < 0.05
+    @test_throws DimensionMismatch antenna_pattern(
+        zeros(2, 2), 0.0;
+        right_ascension = 0.0, declination = 0.0, polarization_angle = 0.0
+    )
 end
 
 @testset "co-located L-shaped detectors have unit overlap" begin
     here = DetectorGeometry(0.6, 1.1, 20.0, 0.2, 0.2 + π / 2, 0.0, 0.0)
-    γ = isotropic_overlap_reduction_function([0.0, 30.0], here, here)
+    γ = isotropic_overlap_reduction_function(here, here, [0.0, 30.0])
     @test γ ≈ [1.0, 1.0] atol = 1.0e-12
+end
+
+@testset "overlap coefficients stay accurate across the series/direct crossover" begin
+    for α in (0.0, 1.0e-4, 0.01001, 0.02, 0.1, 0.29, 0.31, 1.0)
+        got = GWBackground._overlap_coefficients(α)
+        exact = α == 0 ?
+                (5 - 10 / 3 + 5 / 15, -10 + 40 / 3 - 50 / 15, 2.5 - 25 / 3 + 87.5 / 15) :
+                GWBackground._overlap_coefficients(big(α))
+        @test collect(got) ≈ collect(Float64.(exact)) atol = 1.0e-10
+    end
+    @test_throws ArgumentError SkySample([0.0, 1.0], [0.0, 0.0], [-0.5, 1.5])
 end
 
 function _gauss_sky(n_mu, n_phi)
@@ -160,8 +175,8 @@ end
     frequencies = [0.0, 25.0, 100.0, 200.0, 500.0]
     sky = _gauss_sky(64, 128)
     for (first, second) in ((h1, l1), (h1, v1), (l1, v1))
-        analytic = isotropic_overlap_reduction_function(frequencies, first, second)
-        numeric = isotropic_overlap_reduction_function(frequencies, first, second, sky)
+        analytic = isotropic_overlap_reduction_function(first, second, frequencies)
+        numeric = isotropic_overlap_reduction_function(first, second, frequencies, sky)
         @test analytic ≈ numeric atol = 1.0e-10
         d1 = response_tensor(first)
         d2 = response_tensor(second)
@@ -171,27 +186,27 @@ end
     tilted = DetectorGeometry(0.7, -2.0, 0.0, 0.4, 0.4 + π / 2, 0.25, -0.15)
     raised = DetectorGeometry(0.7, -2.0, 2.0e3, 0.4, 0.4 + π / 2, 0.0, 0.0)
     partner = detector_geometry(Detector("V1"))
-    reference = isotropic_overlap_reduction_function([100.0], flat, partner)
-    @test isotropic_overlap_reduction_function([100.0], tilted, partner) ≉ reference
-    @test isotropic_overlap_reduction_function([100.0], raised, partner) ≉ reference
+    reference = isotropic_overlap_reduction_function(flat, partner, [100.0])
+    @test isotropic_overlap_reduction_function(tilted, partner, [100.0]) ≉ reference
+    @test isotropic_overlap_reduction_function(raised, partner, [100.0]) ≉ reference
 end
 
 @testset "network pairs and cross-power scales" begin
     network = Network([load_detector("V1"), load_detector("H1"), load_detector("L1")])
-    @test pairs(network) == [("H1", "L1"), ("H1", "V1"), ("L1", "V1")]
+    @test detector_pairs(network) == [("H1", "L1"), ("H1", "V1"), ("L1", "V1")]
     @test_throws ArgumentError select_network(("H1", "K1"), network.detectors)
     @test_throws ArgumentError Network([Detector("H1"), Detector("H1")])
     f = [20.0, 40.0, 60.0]
     h1, l1 = Detector("H1"), Detector("L1")
-    γ = overlap_reduction_function(f, h1, l1)
+    γ = overlap_reduction_function(h1, l1, f)
     σ_pair = pair_cross_power_std(h1.psd(f), l1.psd(f), f; observation_time = 1.0)
-    σ_network = network_cross_power_std(effective_psd(f, [h1, l1]), f; observation_time = 1.0)
+    σ_network = network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0)
     @test σ_network ≈ σ_pair ./ abs.(γ) rtol = 1.0e-10
-    @test network_cross_power_std(effective_psd(f, [h1, l1]), f; observation_time = 1.0) ≈
+    @test network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0) ≈
           gaussian_bin_scale(;
-        effective_psd = effective_psd(f, [h1, l1]),
+        effective_psd = effective_psd([h1, l1], f),
         frequencies = f,
-        observation_time_sec = SECONDS_PER_YEAR
+        observation_time = 1.0
     )
 end
 

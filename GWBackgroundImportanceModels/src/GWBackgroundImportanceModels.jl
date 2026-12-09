@@ -30,14 +30,7 @@ export AbstractPropagation,
        apply_gw_distance_correction!,
        BNSMadauDickinsonImportanceModel,
        prepare_bns_madau_dickinson_model,
-       AMPLITUDE_PARAMETERS,
-       amplitude_H0,
-       amplitude_R₀,
-       merger_rate_amplitude_H0,
-       merger_rate_amplitude_R₀,
-       bns_amplitude_scalings,
-       bns_hyperprior,
-       bns_hyperprior_amplitude_marginalized
+       bns_hyperprior
 
 include("propagation.jl")
 include("models/bns_madau_dickinson.jl")

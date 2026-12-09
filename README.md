@@ -51,9 +51,9 @@ Population distributions come from `packages/GWDistributions` in
 
 1. Build a [`ReferenceCatalog`](GWBackground/src/catalog/reference.jl) of face-on intensities on a linear frequency grid. PlusCross `waveform_catalog` v1 files are not read. `scripts/catalog_inference.jl` constructs the structs.
 2. Wrap it in a `CatalogModel`. `H0` scales the spectrum as `φ⁻¹` and `R₀` as `φ`, with the catalog reference distance held fixed.
-3. Score detector pairs with `DiagonalGaussianLikelihood`. A dense covariance is available and is not amplitude-marginalized.
+3. Score detector pairs with `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood` (`AbstractGaussianLikelihood`). `InspiralBackground` also implements `spectral_density(model, Λ)` and plugs into the same likelihoods.
 4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
-5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood`. `gwbackground_diagonal_marginal_turing_model` integrates one multiplicative amplitude (`H0` or `R₀`) out of the diagonal likelihood. The marginalized log joint matches the integral of the sampled model with no leftover constant.
+5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood` in a single forward pass for `CatalogModel` (recording `total_merger_rate` and `importance_relative_ess`).
 6. Sample with Turing NUTS and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
 
 The previous importance-sampling contract, `gwbackground_importance_turing_model` and `BNSMadauDickinsonImportanceModel`, is still in the tree.

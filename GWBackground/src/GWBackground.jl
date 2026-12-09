@@ -27,20 +27,22 @@ Callers define an importance adapter (or use one from `GWBackgroundImportanceMod
 fiducial hyperparameters, and a catalog sample adapter in Julia, then pass raw catalog
 `polarization_power`, restructured `samples`, and fiducials explicitly. Prepared importance models
 cache proposal log-probabilities, redshift interpolants, and rate metadata; detector
-store proposal log-probabilities, catalog redshifts, and the integration grid; detector
-state (banded `frequencies`, network [`effective_psd`](@ref), observation time) is passed
-to inference entry points as flattened arrays.
+state (banded `frequencies`, network [`effective_psd`](@ref), observation time in years) is
+passed to inference entry points as flattened arrays.
 Inference state is a flat hyperparameter `NamedTuple`. The caller-owned model contract and
 Turing integration live in `GWBackgroundInference`; this package provides the reusable physics
 and array kernels used to implement that contract.
 """
 module GWBackground
 
+using DataInterpolations: LinearInterpolation
 using Distributions
 using FastGaussQuadrature: gausslegendre
+using ForwardDiff
 using HDF5
 using LinearAlgebra
 using Random
+using TOML
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
 import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
@@ -55,6 +57,7 @@ include("populations/io.jl")
 include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
+include("spectral_density.jl")
 include("catalog/catalog.jl")
 include("catalog/reference.jl")
 include("samples.jl")
@@ -68,7 +71,6 @@ include("detector/observation.jl")
 include("likelihood.jl")
 include("inspiral.jl")
 include("simulation.jl")
-include("spectral_density.jl")
 include("snr.jl")
 
 # Types
@@ -85,6 +87,7 @@ export SGWBCatalog,
        total_merger_rate,
        intensity_second_moment,
        importance_relative_ess,
+       AbstractGaussianLikelihood,
        DiagonalGaussianLikelihood,
        DenseGaussianLikelihood,
        mean_cross_power,
@@ -125,7 +128,7 @@ export Detector,
        generalized_overlap_reduction_function,
        load_detector,
        select_network,
-       pairs,
+       detector_pairs,
        effective_psd,
        gaussian_bin_scale,
        pair_cross_power_std,
@@ -200,7 +203,6 @@ export SPEED_OF_LIGHT,
        SOLAR_MASS_IN_SECONDS,
        PARSEC,
        MEGAPARSEC,
-       SECONDS_PER_YEAR,
        ISCO_ALPHA,
        INCLINATION_MEAN,
        INCLINATION_RAW_SECOND_MOMENT,

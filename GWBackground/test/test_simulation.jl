@@ -7,6 +7,7 @@ using GWBackground:
                     project_background,
                     read_background,
                     read_population_file,
+                    second_to_year,
                     simulate_background,
                     write_background
 using Random: Xoshiro
@@ -33,13 +34,13 @@ end
     detectors = [Detector("H1"), Detector("L1")]
     events = (_event(),)
     first = project_background(
-        events, _FREQUENCIES, TaylorF2(), detectors; observation_seconds = 1000.0)
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
     second = project_background(
-        events, _FREQUENCIES, TaylorF2(), detectors; observation_seconds = 1000.0)
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
     half = project_background(
-        events, _FREQUENCIES, TaylorF2(), detectors; observation_seconds = 500.0)
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(500.0))
     empty = project_background(
-        (), _FREQUENCIES, TaylorF2(), detectors; observation_seconds = 1000.0)
+        (), TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
     @test first.pair_spectral_density == second.pair_spectral_density
     @test first.segment_counts == [1]
     @test half.pair_spectral_density ≈ 2 .* first.pair_spectral_density
@@ -61,9 +62,12 @@ end
     @test quiet.pair_spectral_density == other.pair_spectral_density
     for (index, (first, second)) in enumerate((("H1", "L1"), ("H1", "V1"), ("L1", "V1")))
         overlap = overlap_reduction_function(
-            frequencies, Detector(first), Detector(second))
+            Detector(first), Detector(second), frequencies)
         @test quiet.pair_spectral_density[index, :] ≈ overlap .* spectrum
     end
+    default_rng_draw = simulate_background(
+        spectrum, detectors, frequencies; observation_time = 1.0)
+    @test default_rng_draw.pair_spectral_density ≈ quiet.pair_spectral_density
     noisy = simulate_background(
         Xoshiro(1), spectrum, detectors, frequencies;
         observation_time = 1.0, simulate_detector_noise = true)
@@ -112,15 +116,24 @@ end
         end
     end
     from_csv = read_population_file(csv_path)
-    @test from_csv["luminosity_distance"] == columns["distance"]
-    @test from_csv["source_frame_mass_1"] == columns["source_frame_mass_1"]
-    @test !haskey(from_csv, "distance")
+    @test from_csv isa NamedTuple
+    @test from_csv.luminosity_distance == columns["distance"]
+    @test from_csv.source_frame_mass_1 == columns["source_frame_mass_1"]
+    @test !haskey(from_csv, :distance)
     hdf5_path = tempname() * ".h5"
     _write_columns(hdf5_path, columns)
     from_hdf5 = read_population_file(hdf5_path)
-    @test from_hdf5["luminosity_distance"] == columns["distance"]
-    @test from_hdf5["declination"] == columns["declination"]
+    @test from_hdf5.luminosity_distance == columns["distance"]
+    @test from_hdf5.declination == columns["declination"]
     @test_throws ArgumentError read_population_file(tempname() * ".txt")
+    dup_csv = tempname() * ".csv"
+    open(dup_csv, "w") do io
+        println(io,
+            "distance,distance,right_ascension,declination,polarization_angle,source_frame_mass_1,source_frame_mass_2")
+        println(io, "100,200,0.1,0.2,0.3,1.4,1.2")
+    end
+    @test_throws ArgumentError read_population_file(dup_csv)
     rm(csv_path)
     rm(hdf5_path)
+    rm(dup_csv)
 end

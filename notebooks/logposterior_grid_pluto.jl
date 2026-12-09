@@ -144,7 +144,7 @@ begin
     frequencies = catalog.frequencies[band]
 
     prepared_model = prepare_bns_madau_dickinson_model(samples, fiducials, C, P)
-    eff_psd = effective_psd(frequencies, detectors)
+    eff_psd = effective_psd(detectors, frequencies)
     # S2: the prior declares the hyperparameter names; there is no model to ask.
     order = keys(hyperprior_dists)
     @info order

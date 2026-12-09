@@ -22,24 +22,17 @@ using GWBackground:
                     Detector
 using GWBackgroundImportanceModels:
                                     prepare_bns_madau_dickinson_model,
-                                    bns_amplitude_scalings,
                                     bns_hyperprior,
-                                    bns_hyperprior_amplitude_marginalized,
                                     ModifiedPropagation,
                                     apply_gw_distance_correction!,
                                     propagation
 using GWBackgroundInference:
                              gwbackground_importance_turing_model,
-                             gwbackground_amplitude_marginalized_turing_model,
                              forward_model,
-                             quadrature_grid,
-                             reconstruct_amplitude,
                              rename_posterior_for_netcdf,
-                             merge_into_posterior,
                              MCMCConfig,
                              load_config,
-                             save_config,
-                             posterior_params
+                             save_config
 using InferenceObjects: InferenceObjects
 # `to_netcdf` lives in InferenceObjects' NCDatasets extension, which only
 # activates when NCDatasets is loaded; it's an explicit dep of this project.
@@ -149,39 +142,6 @@ function _only_hyperprior_keys(nt::NamedTuple)
     return NamedTuple{names}(nt)
 end
 
-"""
-Build the amplitude marginalization for a `likelihood = "amplitude_marginalized"` config.
-
-Everything here is *live*: the prior distribution and the two scalings are objects, not
-derived numbers, so nothing can go stale against the config it came from. The one array,
-`grid`, is a quadrature scheme rather than a tabulation of the density.
-
-The prior, fiducial, and scalings must reach both the model and `reconstruct_amplitude`
-unchanged -- a mismatch is silent, because the sufficient statistics stay finite and
-plausible whatever conditional you pair them with. The `grid` is only quadrature accuracy
-(the reconstruction re-meshes from it internally), but building everything once here keeps
-it that way by construction.
-"""
-function _amplitude_marginalization(cfg::MCMCConfig, prior::NamedTuple, fiducials)
-    name = cfg.amplitude_parameter
-    haskey(prior, name) || throw(ArgumentError(
-        "amplitude_parameter $(repr(name)) is not in HYPERPRIOR; it needs a prior to be " *
-        "marginalized under",
-    ))
-    scalings = bns_amplitude_scalings(name)
-    amplitude_prior = prior[name]
-    return (;
-        name,
-        fiducial = NamedTuple{(name,)}((fiducials[name],)),
-        prior = amplitude_prior,
-        scalings.amplitude_fn,
-        scalings.merger_rate_fn,
-        grid = quadrature_grid(amplitude_prior;
-            num_nodes = cfg.amplitude_num_nodes,
-            span_sigma = cfg.amplitude_prior_span_sigma)
-    )
-end
-
 # --------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------
@@ -217,26 +177,8 @@ function run_mcmc(config_file::String)
     sampleable = sample_only === nothing ?
                  Base.structdiff(HYPERPRIOR, (; R₀ = HYPERPRIOR.R₀)) : HYPERPRIOR
     prior = _restrict_prior(sampleable, cfg.sample_only)
-
-    # Under the marginalized likelihood the amplitude parameter is neither a latent nor a
-    # conditioned value: the model pins it internally to build the template. The config
-    # already rejects it in `sample_only`, but `sample_only = nothing` means "sample
-    # everything", so it is dropped from the prior here as well.
-    amplitude = cfg.likelihood == "amplitude_marginalized" ?
-                _amplitude_marginalization(cfg, HYPERPRIOR, fiducials) : nothing
-    if amplitude === nothing
-        model_prior = HYPERPRIOR
-        prior_model = bns_hyperprior(model_prior)
-        fixed = _only_hyperprior_keys(Base.structdiff(fiducials, prior))
-    else
-        prior = Base.structdiff(prior, amplitude.fiducial)
-        model_prior = Base.structdiff(HYPERPRIOR, amplitude.fiducial)
-        prior_model = bns_hyperprior_amplitude_marginalized(
-            model_prior, Val(amplitude.name))
-        fixed = _only_hyperprior_keys(
-            Base.structdiff(Base.structdiff(fiducials, prior), amplitude.fiducial))
-        @info "amplitude marginalization" parameter=amplitude.name fiducial=only(amplitude.fiducial) prior=amplitude.prior num_nodes=length(amplitude.grid) grid=extrema(amplitude.grid)
-    end
+    prior_model = bns_hyperprior(HYPERPRIOR)
+    fixed = _only_hyperprior_keys(Base.structdiff(fiducials, prior))
 
     @info "seeding RNG" seed = cfg.seed
     Random.seed!(cfg.seed)
@@ -258,7 +200,7 @@ function run_mcmc(config_file::String)
     polarization_power = catalog.polarization_power[band, :]
     frequencies = catalog.frequencies[band]
     model = prepare_bns_madau_dickinson_model(samples, fiducials, C, P)
-    eff_psd = effective_psd(frequencies, detectors)
+    eff_psd = effective_psd(detectors, frequencies)
     @info "catalog loaded" n_frequency_bins=length(frequencies) n_proposal_samples=length(
         samples.redshift,
     )
@@ -267,9 +209,7 @@ function run_mcmc(config_file::String)
     timestamp = format(now(), "yyyymmdd-HHMMSS")
     config_stem = splitext(basename(config_file))[1]
     det_suffix = join((d.name for d in detectors), ",")
-    # The *saved* parameters, not the sampler's latents: under marginalization the chain
-    # carries one parameter NUTS never proposed.
-    saved_params = posterior_params(cfg)
+    saved_params = cfg.sample_only === nothing ? Symbol[] : cfg.sample_only
     params_suffix = isempty(saved_params) ? "all" : join(saved_params, "-")
     base = "$(output_prefix)-$(config_stem)-$(params_suffix)-det=$(det_suffix)-seed$(cfg.seed)-$(timestamp)"
     output_nc = joinpath(output_dir, "$base.nc")
@@ -282,35 +222,17 @@ function run_mcmc(config_file::String)
     observed = forward_model(
         model, polarization_power, samples, fiducials;
         average_mode = resolved_average_mode).spectral_density
-    unconditioned = if amplitude === nothing
-        gwbackground_importance_turing_model(
-            model,
-            polarization_power,
-            samples,
-            prior_model,
-            observed,
-            frequencies,
-            eff_psd,
-            cfg.observation_time,
-            resolved_average_mode
-        )
-    else
-        gwbackground_amplitude_marginalized_turing_model(
-            model,
-            polarization_power,
-            samples,
-            prior_model,
-            observed,
-            frequencies,
-            eff_psd,
-            cfg.observation_time,
-            resolved_average_mode,
-            amplitude.fiducial,
-            amplitude.amplitude_fn,
-            amplitude.prior,
-            amplitude.grid
-        )
-    end
+    unconditioned = gwbackground_importance_turing_model(
+        model,
+        polarization_power,
+        samples,
+        prior_model,
+        observed,
+        frequencies,
+        eff_psd,
+        cfg.observation_time,
+        resolved_average_mode
+    )
     turing_model = unconditioned | fixed
     nuts = Turing.NUTS(
         cfg.sampler.nadapts,
@@ -331,42 +253,6 @@ function run_mcmc(config_file::String)
         initial_params = initial_params
     )
     @info "NUTS finished" chain_size = size(chain)
-
-    if amplitude !== nothing
-        # Post-processing, against the saved chain alone: no catalog, no (nfreq, nsamples)
-        # contraction, O(length(grid)) per draw. The RNG is seeded distinctly from the
-        # sampler because these are fresh draws from the conditional, not a deterministic
-        # function of the chain.
-        @info "reconstructing marginalized parameter" parameter = amplitude.name
-        reconstruction = reconstruct_amplitude(
-            Random.Xoshiro(cfg.seed + 1),
-            Array(chain[Parameter(@varname(amplitude_mle))]),
-            Array(chain[Parameter(@varname(template_optimal_snr))]),
-            Array(chain[Parameter(@varname(template_merger_rate))]);
-            amplitude.amplitude_fn,
-            amplitude.merger_rate_fn,
-            prior = amplitude.prior,
-            fiducial = only(amplitude.fiducial),
-            grid = amplitude.grid
-        )
-        min_nodes = minimum(reconstruction.quadrature_effective_nodes)
-        # "Exact up to quadrature error" only holds if the grid resolves the conditional
-        # posterior. A handful of nodes under the bump still yields a finite, plausible
-        # log evidence, so this is the only symptom there is.
-        min_nodes < 30 &&
-            @warn "quadrature grid may not resolve the conditional posterior; increase amplitude_num_nodes" min_effective_nodes=min_nodes threshold=30
-        chain = merge_into_posterior(
-            chain,
-            merge(
-                NamedTuple{(amplitude.name,)}((reconstruction.parameter,)),
-                (;
-                    reconstruction.total_merger_rate,
-                    reconstruction.quadrature_effective_nodes
-                )
-            )
-        )
-        @info "reconstruction done" min_effective_nodes=min_nodes reconstructed=extrema(reconstruction.parameter)
-    end
 
     @info "writing chain to netCDF" path = output_nc
     # Unicode hyperparameter names become ASCII at the file boundary only, so this netCDF

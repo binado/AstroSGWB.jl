@@ -1,11 +1,12 @@
 using GWBackground:
                     E,
                     FlatLCDM,
+                    FlatWCDM,
                     GRAVITATIONAL_CONSTANT,
                     ISCO_ALPHA,
                     InspiralBackground,
+                    JULIAN_YEAR_SEC,
                     MEGAPARSEC,
-                    SECONDS_PER_YEAR,
                     SOLAR_MASS,
                     SOLAR_MASS_IN_SECONDS,
                     SPEED_OF_LIGHT,
@@ -69,8 +70,8 @@ end
 @testset "uniform cumulative mass moment matches the antiderivative" begin
     for mass in (2 * _MMIN, 2 * _MMIN - 1, 25.0, _MMIN + _MMAX, 50.0, 2 * _MMAX, 1.0e6)
         @test uniform_cumulative_mass_moment(
-            mass; minimum_component_mass = _MMIN, maximum_component_mass = _MMAX) ≈
-              _formula(mass) atol=0 rtol=0
+            mass; minimum_component_mass = _MMIN, maximum_component_mass = _MMAX)≈
+        _formula(mass) atol=0 rtol=0
     end
     @test uniform_cumulative_mass_moment(
         45.0; minimum_component_mass = _MMIN, maximum_component_mass = _MMAX) ≈
@@ -103,6 +104,7 @@ end
     end
     background = InspiralBackground(
         (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        frequencies,
         minimum_redshift = 0.0,
         maximum_redshift = 2.0,
         minimum_component_mass = _MMIN,
@@ -110,16 +112,16 @@ end
         redshift_quadrature_order = 8
     )
     Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 30.0)
-    spectrum = spectral_density(background, frequencies, Λ)
+    spectrum = spectral_density(background, Λ)
     @test all(spectrum .> 0)
-    @test spectral_density(background, frequencies, merge(Λ, (; R₀ = 60.0))) ≈ 2 .* spectrum
-    @test spectral_density(background, frequencies, merge(Λ, (; H0 = 2 * Λ.H0))) ≈
+    @test spectral_density(background, merge(Λ, (; R₀ = 60.0))) ≈ 2 .* spectrum
+    @test spectral_density(background, merge(Λ, (; H0 = 2 * Λ.H0))) ≈
           spectrum ./ 2
     coefficient = let
         gigaparsec = 1000 * MEGAPARSEC
         2 * (GRAVITATIONAL_CONSTANT * SOLAR_MASS)^(5 / 3) /
         (3 * π^(1 / 3) * SPEED_OF_LIGHT^2 * gigaparsec^3 *
-         SECONDS_PER_YEAR) / hubble_constant_si(Λ.H0)
+         JULIAN_YEAR_SEC) / hubble_constant_si(Λ.H0)
     end
     cosmology = FlatLCDM(Λ.H0, Λ.Ωm)
     weights = let
@@ -131,4 +133,33 @@ end
                  (E(cosmology, redshift[node]) * (1 + redshift[node])^(4 / 3))
                  for node in eachindex(redshift)]
     @test spectrum ≈ coefficient .* frequencies .^ (-7 / 3) .* (moments * integrand)
+
+    wcdm_bg = InspiralBackground(
+        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        frequencies,
+        minimum_redshift = 0.0,
+        maximum_redshift = 2.0,
+        minimum_component_mass = _MMIN,
+        maximum_component_mass = _MMAX,
+        redshift_quadrature_order = 8,
+        cosmology_type = FlatWCDM
+    )
+    @test spectral_density(wcdm_bg, merge(Λ, (; w0 = -0.8))) ≉ spectrum
+
+    @test_throws ArgumentError InspiralBackground(
+        (z, Λ) -> fill(Λ.R₀, length(z));
+        frequencies = Float64[],
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0,
+        minimum_component_mass = 10.0,
+        maximum_component_mass = 30.0
+    )
+    @test_throws ArgumentError InspiralBackground(
+        (z, Λ) -> fill(Λ.R₀, length(z));
+        frequencies,
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0,
+        minimum_component_mass = -1.0,
+        maximum_component_mass = 30.0
+    )
 end

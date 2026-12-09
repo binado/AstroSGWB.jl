@@ -25,7 +25,7 @@ function _orf_psd_pairwise_weight(
 end
 
 """
-    effective_psd(frequencies, detectors) -> Vector{Float64}
+    effective_psd(detectors, frequencies) -> Vector{Float64}
 
 Network effective noise spectral density ``S_{\\mathrm{eff}}(f)`` in Hz⁻¹,
 
@@ -36,13 +36,13 @@ S_{\\mathrm{eff}}(f) = \\left(\\frac{2}{5}\\sqrt{\\sum_{a<b}\\frac{\\gamma_{ab}(
 The factor ``0.16 = (2/5)^2`` is that prefactor squared. Requires at least two detectors.
 """
 function effective_psd(
-        frequencies::AbstractVector{<:Real},
-        detectors::AbstractVector{<:Detector}
+        detectors::AbstractVector{<:Detector},
+        frequencies::AbstractVector{<:Real}
 )
     length(detectors) >= 2 ||
         throw(ArgumentError("effective_psd requires at least two detectors"))
     f = Float64.(collect(frequencies))
-    orf = pairwise_overlap_reduction_function(f, detectors)
+    orf = pairwise_overlap_reduction_function(detectors, f)
     psd_vecs = [det.psd(f) for det in detectors]
     psds = Matrix(reduce(hcat, psd_vecs)) # nfreq × n_det
     denom = _orf_psd_pairwise_weight(orf, psds)

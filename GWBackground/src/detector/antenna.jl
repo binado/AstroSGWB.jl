@@ -12,6 +12,8 @@ function antenna_pattern(
         declination::Real,
         polarization_angle::Real
 )
+    size(tensor) == (3, 3) ||
+        throw(DimensionMismatch("response tensor must be 3×3"))
     hour = gmst - right_ascension
     ch, sh = cos(hour), sin(hour)
     cd, sd = cos(declination), sin(declination)

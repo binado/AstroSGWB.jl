@@ -3,11 +3,13 @@ using ForwardDiff
 using GWBackground:
                     CatalogModel,
                     FlatLCDM,
+                    FlatWCDM,
                     OrderedUniformSourceMassPair,
                     ReferenceCatalog,
                     importance_relative_ess,
                     intensity_second_moment,
                     luminosity_distance,
+                    relative_ess,
                     spectral_density,
                     total_merger_rate
 using Distributions: logpdf
@@ -77,6 +79,55 @@ const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
         maximum_redshift = 1.0,
         target_matches_proposal = true
     )
+    # Observed frequency below catalog minimum throws, as do duplicate/1-element reference frequencies.
+    @test_throws ArgumentError CatalogModel(
+        catalog;
+        frequencies = [5.0, 20.0],
+        num_redshift_nodes = 4,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 1.0,
+        target_matches_proposal = true
+    )
+    @test_throws ArgumentError ReferenceCatalog(;
+        frequencies = [10.0],
+        intensity = fill(1.0e-46, 1, 1),
+        intrinsic = (mass_1 = [1.4],),
+        proposal_log_prob = [0.0],
+        reference_redshift = 0.1,
+        reference_distance = 100.0
+    )
+    @test_throws ArgumentError ReferenceCatalog(;
+        frequencies = [10.0, 10.0],
+        intensity = fill(1.0e-46, 2, 1),
+        intrinsic = (mass_1 = [1.4],),
+        proposal_log_prob = [0.0],
+        reference_redshift = 0.1,
+        reference_distance = 100.0
+    )
+    @test relative_ess([-Inf, -Inf]) == 0.0
+
+    wcdm_model = CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0, 80.0],
+        num_redshift_nodes = 8,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 2.0,
+        target_matches_proposal = true,
+        cosmology_type = FlatWCDM
+    )
+    @test spectral_density(wcdm_model, merge(_Λ, (; w0 = -0.8))) ≉ spectrum
+
+    # Differentiating intensity_second_moment w.r.t. R₀ or H0 when target_matches_proposal = true.
+    dR0 = ForwardDiff.derivative(
+        r -> intensity_second_moment(matched, merge(_Λ, (;
+            R₀ = r)))[1, 2], _Λ.R₀)
+    @test isfinite(dR0) && !iszero(dR0)
+    dH0 = ForwardDiff.derivative(
+        h -> intensity_second_moment(matched, merge(_Λ, (;
+            H0 = h)))[1, 2], _Λ.H0)
+    @test isfinite(dH0) && !iszero(dH0)
 end
 
 @testset "a shifted mass window reweights the catalog" begin

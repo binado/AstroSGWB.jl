@@ -1,4 +1,5 @@
 using Test
+using ForwardDiff
 using GWBackground
 using Distributions: cdf, insupport, logpdf, Normal, quantile
 using Random
@@ -36,17 +37,24 @@ using Random
 end
 
 @testset "COBA draws and site logpdf" begin
-    pop = COBA{OrderedUniformSourceMassPair}()
     Λ = (low = 1.0, high = 2.5)
-    samples = rand(MersenneTwister(2), pop, Λ, 8)
+    pop = COBA(OrderedUniformSourceMassPair, Λ)
+    samples = rand(MersenneTwister(2), pop, 8)
     @test length(samples.source_frame_mass_1) == 8
     @test all(samples.source_frame_mass_1 .>= samples.source_frame_mass_2)
     @test all(abs.(samples.spin_1z) .<= 0.05)
     @test all(0 .<= samples.lambda_1 .<= 2000)
-    full = logpdf(pop, Λ, samples)
-    masses = logpdf(pop, Λ, samples; sites = (:source_frame_mass_1, :source_frame_mass_2))
+    full = logpdf(pop, samples)
+    masses = logpdf(pop, samples; sites = (:source_frame_mass_1, :source_frame_mass_2))
     @test all(isfinite, full)
     @test all(full .< masses)
     outside = merge(samples, (source_frame_mass_2 = fill(10.0, 8),))
-    @test all(logpdf(pop, Λ, outside) .== -Inf)
+    @test all(logpdf(pop, outside) .== -Inf)
+
+    # Differentiating w.r.t. mass hyperparameters must not fail on a Float64 buffer.
+    dlow = ForwardDiff.derivative(1.0) do low
+        sum(logpdf(COBA(OrderedUniformSourceMassPair, (; low, high = 2.5)), samples))
+    end
+    @test isfinite(dlow)
+    @test dlow ≈ 8 * (2 / (2.5 - 1.0))
 end

@@ -35,21 +35,12 @@ on `Λ.name` at the first evaluation, before the sampler burns wall clock.
 of `observed` at the fiducial point. Scoring a point is `Turing.logjoint(model, θ)`;
 there is deliberately no second likelihood implementation to drift from the first.
 
-# Two likelihoods
-
-[`gwbackground_amplitude_marginalized_turing_model`](@ref) integrates one strictly
-multiplicative hyperparameter out of the Gaussian likelihood instead of sampling it,
-removing the amplitude--shape degeneracy NUTS handles worst. It publishes the amplitude
-sufficient statistics, and [`reconstruct_amplitude`](@ref) turns them back into draws of
-the physical parameter in post-processing. See `amplitude.jl` for the math.
-
 # Writing chains
 
 [`NETCDF_PARAMETER_NAMES`](@ref) maps the Unicode hyperparameter names used everywhere in
 Julia code, config, and tests onto ASCII names **on netCDF write only**, so the files this
 package produces carry the same variable names as the Python `astrogwb` stack's. Applying
-it is [`rename_posterior_for_netcdf`](@ref), which — together with
-[`merge_into_posterior`](@ref) — lives in a package extension and requires
+it is [`rename_posterior_for_netcdf`](@ref), which lives in a package extension and requires
 `FlexiChains` to be loaded. Callers then `convert_to_inference_data` + `to_netcdf`.
 """
 module GWBackgroundInference
@@ -59,14 +50,6 @@ using .InferenceImpl:
                       forward_model,
                       gwbackground_importance_turing_model,
                       gwbackground_turing_model,
-                      gwbackground_diagonal_marginal_turing_model,
-                      marginal_log_likelihood,
-                      gwbackground_amplitude_marginalized_turing_model,
-                      AmplitudeConditional,
-                      quadrature_grid,
-                      log_normalizer,
-                      effective_nodes,
-                      reconstruct_amplitude,
                       AbstractAverageMode,
                       AnalyticInclination,
                       CatalogInclination
@@ -74,14 +57,6 @@ using .InferenceImpl:
 export forward_model,
        gwbackground_importance_turing_model,
        gwbackground_turing_model,
-       gwbackground_diagonal_marginal_turing_model,
-       marginal_log_likelihood,
-       gwbackground_amplitude_marginalized_turing_model,
-       AmplitudeConditional,
-       quadrature_grid,
-       log_normalizer,
-       effective_nodes,
-       reconstruct_amplitude,
        AbstractAverageMode,
        AnalyticInclination,
        CatalogInclination,
@@ -89,14 +64,11 @@ export forward_model,
        SamplerConfig,
        load_config,
        save_config,
-       posterior_params,
        NETCDF_PARAMETER_NAMES,
-       rename_posterior_for_netcdf,
-       merge_into_posterior
+       rename_posterior_for_netcdf
 
 include("config.jl")
-using .Config: MCMCConfig, SamplerConfig, load_config, save_config, posterior_params,
-               NETCDF_PARAMETER_NAMES
+using .Config: MCMCConfig, SamplerConfig, load_config, save_config, NETCDF_PARAMETER_NAMES
 
 """
     rename_posterior_for_netcdf(chain::FlexiChain) -> FlexiChain
@@ -113,16 +85,5 @@ copy at the file boundary.
 Requires `FlexiChains` to be loaded (this method lives in a package extension).
 """
 function rename_posterior_for_netcdf end
-
-"""
-    merge_into_posterior(chain::FlexiChain, nt::NamedTuple) -> FlexiChain
-
-Add the variables in `nt` to `chain`, requiring each value to match `size(chain)` so the
-new arrays align with the sampled ones by construction. Used to fold
-[`reconstruct_amplitude`](@ref)'s outputs into the chain before renaming and writing.
-
-Requires `FlexiChains` to be loaded (this method lives in a package extension).
-"""
-function merge_into_posterior end
 
 end

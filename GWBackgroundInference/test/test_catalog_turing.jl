@@ -5,22 +5,19 @@ using GWBackground:
                     Detector,
                     DiagonalGaussianLikelihood,
                     FlatLCDM,
+                    InspiralBackground,
                     ReferenceCatalog,
                     SkySample,
+                    importance_relative_ess,
                     log_likelihood,
                     luminosity_distance,
                     mean_cross_power,
-                    spectral_density
-using GWBackgroundInference: gwbackground_diagonal_marginal_turing_model,
-                             gwbackground_turing_model
+                    spectral_density,
+                    total_merger_rate
+using GWBackgroundInference: gwbackground_turing_model
 using Test
 using Turing
-
-@model function _shape_prior()
-    H0 ~ Uniform(40.0, 100.0)
-    Ωm ~ Uniform(0.1, 0.5)
-    return (; H0, Ωm)
-end
+using Turing: DynamicPPL
 
 @model function _full_prior()
     H0 ~ Uniform(40.0, 100.0)
@@ -54,17 +51,6 @@ function _catalog()
     )
 end
 
-function _independent_log_integral(log_values, nodes)
-    shift = maximum(log_values)
-    total = 0.0
-    for index in 1:(length(nodes) - 1)
-        width = nodes[index + 1] - nodes[index]
-        total += 0.5 * width *
-                 (exp(log_values[index] - shift) + exp(log_values[index + 1] - shift))
-    end
-    return shift + log(total)
-end
-
 const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 30.0)
 
 @testset "catalog likelihood Turing model" begin
@@ -89,16 +75,40 @@ const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 30.0)
     @test Turing.logjoint(general, _Λ) ≈
           prior_density + log_likelihood(likelihood, _Λ)
     @test isfinite(Turing.logjoint(general | (; R₀ = _Λ.R₀), (; H0 = _Λ.H0, Ωm = _Λ.Ωm)))
-    shape = (; H0 = _Λ.H0, Ωm = _Λ.Ωm)
-    nodes = collect(range(10.0, 80.0; length = 401))
-    log_joints = [Turing.logjoint(general, merge(shape, (; R₀ = value))) for value in nodes]
-    marginal = gwbackground_diagonal_marginal_turing_model(
-        likelihood, _shape_prior(), (; R₀ = _Λ.R₀), Uniform(10.0, 80.0),
-        collect(range(10.0, 80.0; length = 129)))
-    @test Turing.logjoint(marginal, shape) ≈
-          _independent_log_integral(log_joints, nodes) atol = 1.0e-3
+
+    recorded = DynamicPPL.ParamsWithStats(DynamicPPL.InitFromParams(_Λ), general).params
+    @test recorded[@varname(total_merger_rate)] ≈ total_merger_rate(catalog, _Λ)
+    @test recorded[@varname(importance_relative_ess)] ≈ importance_relative_ess(catalog, _Λ)
+
+    # DenseGaussianLikelihood is also supported and differentiable with ForwardDiff.
     sky = SkySample([0.2, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], fill(0.25, 4))
     dense = DenseGaussianLikelihood(
         catalog, detectors, frequencies, signal, sky; observation_time = 1.0)
-    @test_throws ArgumentError gwbackground_turing_model(dense, _shape_prior())
+    dense_turing = gwbackground_turing_model(dense, _full_prior()) | (; R₀ = _Λ.R₀)
+    @test Turing.logjoint(gwbackground_turing_model(dense, _full_prior()), _Λ) ≈
+          prior_density + log_likelihood(dense, _Λ)
+    dense_chain = sample(
+        dense_turing,
+        Turing.NUTS(2, 0.8),
+        2;
+        progress = false,
+        initial_params = InitFromParams((; H0 = _Λ.H0, Ωm = _Λ.Ωm))
+    )
+    @test size(dense_chain, 1) == 2
+
+    # Non-CatalogModel (InspiralBackground) also works in gwbackground_turing_model.
+    inspiral = InspiralBackground(
+        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        frequencies,
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0,
+        minimum_component_mass = 10.0,
+        maximum_component_mass = 30.0,
+        redshift_quadrature_order = 8
+    )
+    inspiral_lik = DiagonalGaussianLikelihood(
+        inspiral, detectors, frequencies, signal; observation_time = 1.0)
+    inspiral_turing = gwbackground_turing_model(inspiral_lik, _full_prior())
+    @test Turing.logjoint(inspiral_turing, _Λ) ≈
+          prior_density + log_likelihood(inspiral_lik, _Λ)
 end

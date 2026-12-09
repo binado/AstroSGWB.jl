@@ -17,19 +17,19 @@ struct SkySample
     right_ascension::Vector{Float64}
     declination::Vector{Float64}
     weight::Vector{Float64}
-end
-
-function SkySample(
-        right_ascension::AbstractVector{<:Real},
-        declination::AbstractVector{<:Real},
-        weight::AbstractVector{<:Real}
-)
-    length(right_ascension) == length(declination) == length(weight) ||
-        throw(DimensionMismatch("sky coordinates and weights must have the same length"))
-    weights = Float64.(weight)
-    abs(sum(weights) - 1) < 1.0e-8 ||
-        throw(ArgumentError("sky weights must sum to 1"))
-    return SkySample(Float64.(right_ascension), Float64.(declination), weights)
+    function SkySample(
+            right_ascension::AbstractVector{<:Real},
+            declination::AbstractVector{<:Real},
+            weight::AbstractVector{<:Real}
+    )
+        length(right_ascension) == length(declination) == length(weight) ||
+            throw(DimensionMismatch("sky coordinates and weights must have the same length"))
+        weights = Float64.(weight)
+        all(>=(0), weights) || throw(ArgumentError("sky weights must be non-negative"))
+        abs(sum(weights) - 1) < 1.0e-8 ||
+            throw(ArgumentError("sky weights must sum to 1"))
+        return new(Float64.(right_ascension), Float64.(declination), weights)
+    end
 end
 
 function _sky_antenna(
@@ -61,12 +61,14 @@ end
 # Spherical Bessel combinations in Allen & Romano eq. (76). The direct form
 # cancels through O(α²), so a small separation uses the even series instead.
 function _overlap_coefficients(α::Real)
-    if abs(α) < 1.0e-2
+    if abs(α) < 0.3
         α2 = α * α
         α4 = α2 * α2
-        j0 = 1 - α2 / 6 + α4 / 120
-        j1_over_α = 1 / 3 - α2 / 30 + α4 / 840
-        j2_over_α2 = 1 / 15 - α2 / 210 + α4 / 7560
+        α6 = α4 * α2
+        α8 = α4 * α4
+        j0 = 1 - α2 / 6 + α4 / 120 - α6 / 5040 + α8 / 362880
+        j1_over_α = 1 / 3 - α2 / 30 + α4 / 840 - α6 / 45360 + α8 / 3991680
+        j2_over_α2 = 1 / 15 - α2 / 210 + α4 / 7560 - α6 / 498960 + α8 / 51891840
         return (
             5 * j0 - 10 * j1_over_α + 5 * j2_over_α2,
             -10 * j0 + 40 * j1_over_α - 50 * j2_over_α2,
@@ -120,7 +122,7 @@ function _pair_contractions(first::DetectorGeometry, second::DetectorGeometry)
 end
 
 """
-    isotropic_overlap_reduction_function(frequencies, first, second) -> Vector{Float64}
+    isotropic_overlap_reduction_function(first, second, frequencies) -> Vector{Float64}
 
 Normalized overlap reduction function of two [`DetectorGeometry`](@ref) values.
 Elevation and both arm tilts enter through [`response_tensor`](@ref) and
@@ -128,9 +130,9 @@ Elevation and both arm tilts enter through [`response_tensor`](@ref) and
 does not depend on a sky grid.
 """
 function isotropic_overlap_reduction_function(
-        frequencies::AbstractVector{<:Real},
         first::DetectorGeometry,
-        second::DetectorGeometry
+        second::DetectorGeometry,
+        frequencies::AbstractVector{<:Real}
 )
     contract, mixed, quartic, distance = _pair_contractions(first, second)
     out = Vector{Float64}(undef, length(frequencies))
@@ -148,9 +150,9 @@ The closed form above is the production value; pass a sky sample only to
 compare a chosen quadrature.
 """
 function isotropic_overlap_reduction_function(
-        frequencies::AbstractVector{<:Real},
         first::DetectorGeometry,
         second::DetectorGeometry,
+        frequencies::AbstractVector{<:Real},
         sky::SkySample
 )
     plus_1, cross_1,
@@ -172,20 +174,20 @@ function isotropic_overlap_reduction_function(
 end
 
 """
-    generalized_overlap_reduction_function(frequencies, detectors, sky) -> Array{Float64,4}
+    generalized_overlap_reduction_function(detectors, frequencies, sky) -> Array{Float64,4}
 
 `Γ[p, k, q, l]`, the sky average of the product of pair responses on `sky`.
 The average is `4 ∫ dΩ/4π`, matching the unpolarized Stokes `II` overlap.
 """
 function generalized_overlap_reduction_function(
-        frequencies::AbstractVector{<:Real},
         detectors::AbstractVector{<:Detector},
+        frequencies::AbstractVector{<:Real},
         sky::SkySample
 )
     geometries = [detector_geometry(detector) for detector in detectors]
     antenna = [_sky_antenna(response_tensor(geometry), detector_location(geometry), sky)
                for geometry in geometries]
-    pair_list = pairs(Network(detectors))
+    pair_list = detector_pairs(Network(detectors))
     by_name = Dict(detector.name => i for (i, detector) in enumerate(detectors))
     nfreq = length(frequencies)
     npair = length(pair_list)
@@ -202,43 +204,33 @@ function generalized_overlap_reduction_function(
             end
         end
     end
-    overlap = zeros(npair, nfreq, npair, nfreq)
-    for direction in eachindex(sky.weight)
-        weight = 4 * sky.weight[direction]
-        for p in 1:npair, k in 1:nfreq
-
-            left = weight * response[p, k, direction]
-            for q in 1:npair, l in 1:nfreq
-
-                overlap[p, k, q, l] += left * response[q, l, direction]
-            end
-        end
-    end
-    return overlap
+    flat = reshape(response, npair * nfreq, length(sky.weight))
+    weighted = flat .* (4 .* sky.weight)'
+    return reshape(weighted * transpose(flat), npair, nfreq, npair, nfreq)
 end
 
 """
-    overlap_reduction_function(frequencies, detector_1, detector_2)
+    overlap_reduction_function(detector_1, detector_2, frequencies)
 
 Normalized isotropic ORF of one detector pair, including elevation and tilt.
 """
 function overlap_reduction_function(
-        frequencies::AbstractVector{<:Real},
         detector_1::Detector,
-        detector_2::Detector
+        detector_2::Detector,
+        frequencies::AbstractVector{<:Real}
 )
     return isotropic_overlap_reduction_function(
-        frequencies, detector_geometry(detector_1), detector_geometry(detector_2))
+        detector_geometry(detector_1), detector_geometry(detector_2), frequencies)
 end
 
 """
-    pairwise_overlap_reduction_function(frequencies, detectors)
+    pairwise_overlap_reduction_function(detectors, frequencies)
 
 `Γ[i, j, f]` with shape `(n_detector, n_detector, nfreq)`.
 """
 function pairwise_overlap_reduction_function(
-        frequencies::AbstractVector{<:Real},
-        detectors::AbstractVector{<:Detector}
+        detectors::AbstractVector{<:Detector},
+        frequencies::AbstractVector{<:Real}
 )
     det_list = collect(detectors)
     n = length(det_list)
@@ -246,7 +238,7 @@ function pairwise_overlap_reduction_function(
     out = zeros(Float64, n, n, nfreq)
     for i in 1:n
         for j in i:n
-            orf = overlap_reduction_function(frequencies, det_list[i], det_list[j])
+            orf = overlap_reduction_function(det_list[i], det_list[j], frequencies)
             out[i, j, :] .= orf
             out[j, i, :] .= orf
         end
@@ -257,7 +249,7 @@ end
 """
     Network(detectors)
 
-Detectors with unique names. [`pairs`](@ref) walks unordered pairs in sorted-name order.
+Detectors with unique names. [`detector_pairs`](@ref) walks unordered pairs in sorted-name order.
 """
 struct Network
     detectors::Vector{Detector}
@@ -289,7 +281,7 @@ function select_network(names, detectors)
 end
 
 """Unordered detector pairs in sorted-name order."""
-function pairs(network::Network)
+function detector_pairs(network::Network)
     names = sort([detector.name for detector in network.detectors])
     return [(names[i], names[j]) for i in 1:length(names) for j in (i + 1):length(names)]
 end

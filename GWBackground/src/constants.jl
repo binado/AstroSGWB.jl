@@ -20,9 +20,6 @@ const PARSEC = 3.085677581491367278913937957796471611e16
 """Megaparsec in meters (`1e6 * PARSEC`)."""
 const MEGAPARSEC = 1.0e6 * PARSEC
 
-"""Julian year in seconds. Equal to [`JULIAN_YEAR_SEC`](@ref)."""
-const SECONDS_PER_YEAR = 31557600.0
-
 """ISCO frequency coefficient `1 / (π 6^{3/2})`. `f_isco = ISCO_ALPHA / (M_det * MTSUN)`."""
 const ISCO_ALPHA = 1 / (π * 6^1.5)
 

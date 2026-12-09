@@ -7,7 +7,9 @@ using GWBackground:
                     Detector,
                     DiagonalGaussianLikelihood,
                     FlatLCDM,
+                    Network,
                     ReferenceCatalog,
+                    detector_pairs,
                     luminosity_distance,
                     mean_cross_power
 using GWBackgroundInference: gwbackground_turing_model
@@ -46,7 +48,7 @@ function catalog_inference(;
         maximum_redshift = 2.0,
         target_matches_proposal = true
     )
-    npair = length(detectors) * (length(detectors) - 1) ÷ 2
+    npair = length(detector_pairs(Network(detectors)))
     provisional = DiagonalGaussianLikelihood(
         model, detectors, frequencies, zeros(npair, length(frequencies));
         observation_time)

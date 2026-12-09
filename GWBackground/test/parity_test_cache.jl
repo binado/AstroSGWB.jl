@@ -175,7 +175,7 @@ function parity_problem_context(variant::Symbol, detectors)
     band = working.frequencies .> 0.0
     polarization_power = working.polarization_power[band, :]
     frequencies = working.frequencies[band]
-    eff_psd = effective_psd(frequencies, Vector{Detector}(collect(detectors)))
+    eff_psd = effective_psd(Vector{Detector}(collect(detectors)), frequencies)
     return (;
         polarization_power = polarization_power,
         samples = samples,

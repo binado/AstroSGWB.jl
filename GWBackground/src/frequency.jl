@@ -13,10 +13,9 @@ struct LinearSpacing <: AbstractFrequencySpacing end
 function frequency_grid(
         minimum_frequency::Real,
         maximum_frequency::Real,
-        n_frequencies::Integer,
-        spacing::AbstractFrequencySpacing = LinearSpacing()
+        n_frequencies::Integer
 )
-    return frequency_grid(spacing, minimum_frequency, maximum_frequency, n_frequencies)
+    return frequency_grid(LinearSpacing(), minimum_frequency, maximum_frequency, n_frequencies)
 end
 
 function frequency_grid(

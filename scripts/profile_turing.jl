@@ -290,7 +290,7 @@ function _run(;
         C,
         P;
     )
-    eff_psd = effective_psd(frequencies, detectors)
+    eff_psd = effective_psd(detectors, frequencies)
     @info "catalog loaded" n_frequency_bins=length(frequencies) n_proposal_samples=length(samples.redshift)
 
     observed = if observed_spectral_density_csv === nothing

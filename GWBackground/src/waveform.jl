@@ -49,17 +49,22 @@ end
     polarization_power(frequencies, sources, generator) -> Matrix{Float64}
 
 `|h₊|² + |hₓ|²` for each source, shape `(nfreq, nsource)`. `frequencies` is a
-uniform `AbstractRange{Float64}`. One `hphc_fd` evaluation per source.
+uniform `AbstractRange`. One `hphc_fd` evaluation per source.
 """
 function polarization_power(
-        frequencies::AbstractRange{Float64},
+        frequencies::AbstractRange{<:Real},
         sources,
         generator::AbstractWaveformGenerator
 )
-    nfreq = length(frequencies)
+    freq_range = range(
+        Float64(first(frequencies));
+        step = Float64(step(frequencies)),
+        length = length(frequencies)
+    )
+    nfreq = length(freq_range)
     out = Matrix{Float64}(undef, nfreq, length(sources))
     for (j, source) in enumerate(sources)
-        polarizations = hphc_fd(frequencies, waveform_parameters(source, generator), generator)
+        polarizations = hphc_fd(freq_range, waveform_parameters(source, generator), generator)
         @inbounds for i in 1:nfreq
             out[i, j] = abs2(polarizations[i, 1]) + abs2(polarizations[i, 2])
         end

@@ -1,10 +1,12 @@
 using ForwardDiff
 using GWBackground:
+                    AbstractGaussianLikelihood,
                     CatalogModel,
                     DenseGaussianLikelihood,
                     Detector,
                     DiagonalGaussianLikelihood,
                     FlatLCDM,
+                    InspiralBackground,
                     ReferenceCatalog,
                     SkySample,
                     amplitude_estimate,
@@ -57,9 +59,9 @@ end
 @testset "generalized overlaps follow the sky sample" begin
     frequencies = [30.0, 60.0]
     sky = _sky(0.0)
-    first = generalized_overlap_reduction_function(frequencies, _DETECTORS, sky)
-    second = generalized_overlap_reduction_function(frequencies, _DETECTORS, sky)
-    other = generalized_overlap_reduction_function(frequencies, _DETECTORS, _sky(0.7))
+    first = generalized_overlap_reduction_function(_DETECTORS, frequencies, sky)
+    second = generalized_overlap_reduction_function(_DETECTORS, frequencies, sky)
+    other = generalized_overlap_reduction_function(_DETECTORS, frequencies, _sky(0.7))
     @test first == second
     @test first != other
 end
@@ -77,6 +79,8 @@ end
         model, _DETECTORS, frequencies, signal; observation_time = 1.0)
     dense = DenseGaussianLikelihood(
         model, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0)
+    @test diagonal isa AbstractGaussianLikelihood
+    @test dense isa AbstractGaussianLikelihood
     @test mean_cross_power(diagonal, _Λ) ≈ signal
     @test mean_cross_power(dense, _Λ) ≈ signal
     diagonal_covariance = covariance(diagonal, _Λ)
@@ -98,7 +102,32 @@ end
           1 / sum(flat .^ 2 ./ diag(diagonal_covariance))
 
     @test_throws ArgumentError amplitude_weights(dense, _Λ)
-    @test cross_correlation_estimator(signal, frequencies, _DETECTORS) ≈ spectrum rtol = 1.0e-8
+    @test cross_correlation_estimator(signal, _DETECTORS, frequencies) ≈ spectrum rtol = 1.0e-8
+
+    # Dense likelihood must be differentiable w.r.t. cosmology and rate parameters.
+    dR0 = ForwardDiff.derivative(r -> log_likelihood(dense, merge(_Λ, (; R₀ = r))), 40.0)
+    @test isfinite(dR0) && !iszero(dR0)
+    dH0 = ForwardDiff.derivative(h -> log_likelihood(dense, merge(_Λ, (; H0 = h))), 70.0)
+    @test isfinite(dH0) && !iszero(dH0)
+
+    # InspiralBackground plugs directly into DiagonalGaussianLikelihood.
+    inspiral = InspiralBackground(
+        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        frequencies,
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0,
+        minimum_component_mass = 10.0,
+        maximum_component_mass = 30.0,
+        redshift_quadrature_order = 8
+    )
+    inspiral_lik = DiagonalGaussianLikelihood(
+        inspiral, _DETECTORS, frequencies, signal; observation_time = 1.0)
+    @test isfinite(log_likelihood(inspiral_lik, _Λ))
+
+    @test_throws ArgumentError DiagonalGaussianLikelihood(
+        model, [_DETECTORS[1]], frequencies, zeros(0, 2); observation_time = 1.0)
+    @test_throws DimensionMismatch cross_correlation_estimator(
+        zeros(3, 1), _DETECTORS, frequencies)
 end
 
 @testset "diagonal likelihood gradients follow the importance weights" begin
