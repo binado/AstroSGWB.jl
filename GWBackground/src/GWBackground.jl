@@ -37,6 +37,7 @@ and array kernels used to implement that contract.
 module GWBackground
 
 using Distributions
+using FastGaussQuadrature: gausslegendre
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
@@ -52,6 +53,7 @@ include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
 include("catalog/catalog.jl")
+include("catalog/reference.jl")
 include("samples.jl")
 include("detector/psd.jl")
 include("detector/detector.jl")
@@ -68,7 +70,15 @@ export redshift
 
 # Catalog I/O
 export SGWBCatalog,
-       average_mode
+       average_mode,
+       ReferenceCatalog,
+       CatalogModel,
+       phinney_kernel,
+       propagation_distance_ratio,
+       relative_ess,
+       total_merger_rate,
+       intensity_second_moment,
+       importance_relative_ess
 
 # Detector network. The overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.

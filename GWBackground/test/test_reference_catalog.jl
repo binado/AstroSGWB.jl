@@ -1,0 +1,118 @@
+using FrequencyDomainWaveforms: TaylorF2
+using GWBackground:
+                    CatalogModel,
+                    FlatLCDM,
+                    OrderedUniformMassPair,
+                    ReferenceCatalog,
+                    importance_relative_ess,
+                    intensity_second_moment,
+                    luminosity_distance,
+                    spectral_density,
+                    total_merger_rate
+using Distributions: logpdf
+using Test
+
+const _COSMOLOGY = FlatLCDM(67.66, 0.3)
+
+function _catalog(first, second)
+    frequencies = [10.0, 20.0, 40.0, 80.0, 160.0]
+    intensity = hcat(first, second)
+    return ReferenceCatalog(;
+        frequencies,
+        intensity,
+        intrinsic = (
+            source_frame_mass_1 = [1.3, 2.5],
+            source_frame_mass_2 = [1.1, 1.4]
+        ),
+        proposal_log_prob = zeros(2),
+        reference_redshift = 0.1,
+        reference_distance = luminosity_distance(_COSMOLOGY, 0.1)
+    )
+end
+
+function _rate(redshift, Λ)
+    return fill(Λ.R₀, length(redshift))
+end
+
+function _model(catalog; log_prob = nothing, matches = true)
+    return CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0, 80.0],
+        num_redshift_nodes = 8,
+        merger_rate = _rate,
+        minimum_redshift = 0.1,
+        maximum_redshift = 2.0,
+        log_prob,
+        target_matches_proposal = matches
+    )
+end
+
+const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 100.0)
+
+@testset "reference catalog spectrum" begin
+    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    matched = _model(catalog)
+    spectrum = spectral_density(matched, _Λ)
+    moment = intensity_second_moment(matched, _Λ)
+    @test importance_relative_ess(matched, _Λ) ≈ 1.0
+    @test all(spectrum .> 0)
+    @test moment ≈ transpose(moment)
+    @test total_merger_rate(matched, _Λ) > 0
+    louder = merge(_Λ, (; R₀ = 200.0))
+    @test spectral_density(matched, louder) ≈ 2 .* spectrum
+    @test total_merger_rate(matched, louder) ≈ 2 * total_merger_rate(matched, _Λ)
+    farther = merge(_Λ, (; H0 = 2 * _Λ.H0))
+    @test spectral_density(matched, farther) ≈ spectrum ./ 2
+    # Ξ(0) = 1 for any Ξ₀; a nonzero Ξₙ moves Ξ away from one across the window.
+    modified = merge(_Λ, (; Ξ₀ = 2.0, Ξₙ = 1.0))
+    @test all(spectral_density(matched, modified) .< spectrum)
+    @test_throws ArgumentError CatalogModel(
+        catalog;
+        frequencies = [20.0, 40.0],
+        num_redshift_nodes = 4,
+        merger_rate = _rate,
+        minimum_redshift = 0.0,
+        maximum_redshift = 1.0,
+        target_matches_proposal = true
+    )
+end
+
+@testset "a shifted mass window reweights the catalog" begin
+    masses = (source_frame_mass_1 = [1.4, 2.5], source_frame_mass_2 = [1.25, 1.4])
+    proposal = OrderedUniformMassPair(; minimum_mass = 1.0, mass_width = 2.0)
+    target = OrderedUniformMassPair(; minimum_mass = 1.2, mass_width = 0.5)
+    proposal_log_prob = [logpdf(proposal, [
+                             masses.source_frame_mass_1[i], masses.source_frame_mass_2[i]])
+                         for i in 1:2]
+    catalog = ReferenceCatalog(;
+        frequencies = [10.0, 20.0, 40.0, 80.0, 160.0],
+        intensity = hcat(fill(1.0e-48, 5), fill(3.0e-48, 5)),
+        intrinsic = masses,
+        proposal_log_prob,
+        reference_redshift = 0.1,
+        reference_distance = luminosity_distance(_COSMOLOGY, 0.1)
+    )
+    function log_prob(intrinsic, _)
+        return [logpdf(target, [
+                    intrinsic.source_frame_mass_1[i], intrinsic.source_frame_mass_2[i]])
+                for i in 1:2]
+    end
+    shifted = _model(catalog; log_prob, matches = false)
+    @test importance_relative_ess(shifted, _Λ) ≈ 0.5
+    @test spectral_density(shifted, _Λ) ≉ spectral_density(_model(catalog), _Λ)
+end
+
+@testset "ReferenceCatalog generates face-on intensity" begin
+    frequencies = range(20.0; step = 10.0, length = 8)
+    samples = (mass_1 = [30.0, 36.0], mass_2 = [25.0, 29.0], phase = [0.0, 0.1])
+    catalog = ReferenceCatalog(
+        frequencies, TaylorF2(), samples;
+        proposal_log_prob = zeros(2),
+        reference_redshift = 0.2,
+        cosmology = _COSMOLOGY
+    )
+    @test size(catalog.intensity) == (length(frequencies), 2)
+    @test catalog.reference_distance ≈ luminosity_distance(_COSMOLOGY, 0.2)
+    @test any(catalog.intensity .> 0)
+end
