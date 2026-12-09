@@ -38,6 +38,7 @@ module GWBackground
 
 using Distributions
 using Random
+using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
 import GWDistributions: normalizer, source_frame_distribution
 using BackgroundCosmology
@@ -49,6 +50,7 @@ include("shims/gwdistributions.jl")
 include("populations/coba.jl")
 include("constants.jl")
 include("frequency.jl")
+include("waveform.jl")
 include("catalog/catalog.jl")
 include("samples.jl")
 include("detector/psd.jl")
@@ -148,6 +150,12 @@ export spectral_density,
        Ωgw,
        characteristic_strain,
        characteristic_noise
+
+# Waveforms. The generators live in FrequencyDomainWaveforms; this package stores
+# the face-on intensity and the tidal-parameter hook.
+export polarization_power,
+       supports_tidal_parameters,
+       waveform_parameters
 
 # Constants and frequency grids
 export SPEED_OF_LIGHT,
