@@ -135,7 +135,7 @@ function _scale_factor_quadrature(minimum_redshift, maximum_redshift, n_nodes)
 end
 
 function _interpolate(query::Real, reference::AbstractVector{<:Real}, values::AbstractVector{<:Real})
-    query > reference[end] && return 0.0
+    query > reference[end] && return zero(eltype(values))
     index = clamp(searchsortedlast(reference, query), 1, length(reference) - 1)
     span = reference[index + 1] - reference[index]
     fraction = clamp((query - reference[index]) / span, 0.0, 1.0)
@@ -225,9 +225,11 @@ function _mean_intensity(model::CatalogModel, log_weights)
 end
 
 function _node_intensity(model::CatalogModel, mean_intensity)
+    # `mean_intensity` is dual-valued when a sampled hyperparameter enters the
+    # importance weights. A `Float64` buffer would throw inside ForwardDiff.
     nfreq = size(model.query_log_frequencies, 1)
     nnode = length(model.amplitude)
-    out = Matrix{Float64}(undef, nfreq, nnode)
+    out = Matrix{eltype(mean_intensity)}(undef, nfreq, nnode)
     for node in 1:nnode
         scale = model.amplitude[node]
         for bin in 1:nfreq
@@ -267,7 +269,7 @@ function intensity_second_moment(model::CatalogModel, Λ::NamedTuple)
     weights = exp.(shared.log_weights) ./ length(shared.log_weights)
     gram = (model.intensity .* weights') * transpose(model.intensity)
     nfreq = size(model.query_log_frequencies, 1)
-    moment = zeros(nfreq, nfreq)
+    moment = zeros(eltype(gram), nfreq, nfreq)
     gw_distance = shared.ratio .*
                   [luminosity_distance(shared.cosmology, z) for z in model.redshift]
     distance_factor = @. (model.reference_distance / gw_distance)^2

@@ -1,3 +1,4 @@
+using FastGaussQuadrature: gausslegendre
 using GWBackground
 using GWBackground:
                     Detector,
@@ -129,7 +130,50 @@ end
 @testset "co-located L-shaped detectors have unit overlap" begin
     here = DetectorGeometry(0.6, 1.1, 20.0, 0.2, 0.2 + π / 2, 0.0, 0.0)
     γ = isotropic_overlap_reduction_function([0.0, 30.0], here, here)
-    @test γ ≈ [1.0, 1.0] atol = 2.0e-3
+    @test γ ≈ [1.0, 1.0] atol = 1.0e-12
+end
+
+function _gauss_sky(n_mu, n_phi)
+    cosine, cosine_weight = gausslegendre(n_mu)
+    n = n_mu * n_phi
+    right_ascension = Vector{Float64}(undef, n)
+    declination = Vector{Float64}(undef, n)
+    weight = Vector{Float64}(undef, n)
+    dφ = 2π / n_phi
+    k = 1
+    for i in 1:n_mu
+        declination_i = asin(clamp(cosine[i], -1, 1))
+        for j in 1:n_phi
+            right_ascension[k] = (j - 0.5) * dφ
+            declination[k] = declination_i
+            weight[k] = cosine_weight[i] * dφ / (4π)
+            k += 1
+        end
+    end
+    return SkySample(right_ascension, declination, weight)
+end
+
+@testset "closed-form overlap matches a resolved sky integral" begin
+    h1 = detector_geometry(Detector("H1"))
+    l1 = detector_geometry(Detector("L1"))
+    v1 = detector_geometry(Detector("V1"))
+    frequencies = [0.0, 25.0, 100.0, 200.0, 500.0]
+    sky = _gauss_sky(64, 128)
+    for (first, second) in ((h1, l1), (h1, v1), (l1, v1))
+        analytic = isotropic_overlap_reduction_function(frequencies, first, second)
+        numeric = isotropic_overlap_reduction_function(frequencies, first, second, sky)
+        @test analytic ≈ numeric atol = 1.0e-10
+        d1 = response_tensor(first)
+        d2 = response_tensor(second)
+        @test analytic[1] ≈ 2 * sum(d1 .* d2) atol = 1.0e-12
+    end
+    flat = DetectorGeometry(0.7, -2.0, 0.0, 0.4, 0.4 + π / 2, 0.0, 0.0)
+    tilted = DetectorGeometry(0.7, -2.0, 0.0, 0.4, 0.4 + π / 2, 0.25, -0.15)
+    raised = DetectorGeometry(0.7, -2.0, 2.0e3, 0.4, 0.4 + π / 2, 0.0, 0.0)
+    partner = detector_geometry(Detector("V1"))
+    reference = isotropic_overlap_reduction_function([100.0], flat, partner)
+    @test isotropic_overlap_reduction_function([100.0], tilted, partner) ≉ reference
+    @test isotropic_overlap_reduction_function([100.0], raised, partner) ≉ reference
 end
 
 @testset "network pairs and cross-power scales" begin

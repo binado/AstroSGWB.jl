@@ -1,4 +1,5 @@
 using FrequencyDomainWaveforms: TaylorF2
+using ForwardDiff
 using GWBackground:
                     CatalogModel,
                     FlatLCDM,
@@ -101,6 +102,27 @@ end
     shifted = _model(catalog; log_prob, matches = false)
     @test importance_relative_ess(shifted, _Λ) ≈ 0.5
     @test spectral_density(shifted, _Λ) ≉ spectral_density(_model(catalog), _Λ)
+end
+
+@testset "parameter-dependent importance weights are differentiable" begin
+    catalog = _catalog((f -> 1.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]),
+        (f -> 4.0e-46 * f^(-7 / 3)).([10.0, 20.0, 40.0, 80.0, 160.0]))
+    function log_prob(intrinsic, Λ)
+        return [-0.5 * ((intrinsic.source_frame_mass_1[i] - Λ.μ) / 0.4)^2
+                for i in eachindex(intrinsic.source_frame_mass_1)]
+    end
+    model = _model(catalog; log_prob, matches = false)
+    spectrum_at(μ) = spectral_density(model, merge(_Λ, (; μ)))[2]
+    μ0 = 1.7
+    gradient = ForwardDiff.derivative(spectrum_at, μ0)
+    step = 1.0e-5
+    finite = (spectrum_at(μ0 + step) - spectrum_at(μ0 - step)) / (2 * step)
+    @test isfinite(gradient)
+    @test gradient ≈ finite rtol = 1.0e-4
+    moment_at(μ) = intensity_second_moment(model, merge(_Λ, (; μ)))[1, 2]
+    moment_gradient = ForwardDiff.derivative(moment_at, μ0)
+    moment_finite = (moment_at(μ0 + step) - moment_at(μ0 - step)) / (2 * step)
+    @test moment_gradient ≈ moment_finite rtol = 1.0e-4
 end
 
 @testset "ReferenceCatalog generates face-on intensity" begin

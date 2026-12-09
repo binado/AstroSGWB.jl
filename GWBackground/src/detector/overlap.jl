@@ -1,6 +1,8 @@
 # Normalized isotropic ORF from the detector response tensors.
-# γ = 1 for co-located, co-aligned, L-shaped detectors. The sky average uses the
-# contraction F₊₁ F₊₂ + Fₓ₁ Fₓ₂, which is independent of polarization angle.
+# γ = 1 for co-located, co-aligned, L-shaped detectors. The closed form is the
+# tensor contraction of Allen & Romano, Phys. Rev. D 59, 102001 (1999), eq. (75).
+# A caller-supplied sky sample remains available for the same integral and for
+# the generalized (frequency–frequency) overlap.
 
 const NORMALIZED_ORF_SCALE = 5 / 2
 
@@ -30,33 +32,10 @@ function SkySample(
     return SkySample(Float64.(right_ascension), Float64.(declination), weights)
 end
 
-function _isotropic_sky(n_mu::Integer, n_phi::Integer)
-    n = n_mu * n_phi
-    right_ascension = Vector{Float64}(undef, n)
-    declination = Vector{Float64}(undef, n)
-    weight = Vector{Float64}(undef, n)
-    dμ = 2 / n_mu
-    dφ = 2π / n_phi
-    k = 1
-    for i in 1:n_mu
-        μ = -1 + (i - 0.5) * dμ
-        δ = asin(μ)
-        for j in 1:n_phi
-            right_ascension[k] = (j - 0.5) * dφ
-            declination[k] = δ
-            weight[k] = (dμ * dφ) / (4π)
-            k += 1
-        end
-    end
-    return SkySample(right_ascension, declination, weight)
-end
-
-const _SKY = _isotropic_sky(48, 96)
-
 function _sky_antenna(
         tensor::AbstractMatrix{<:Real},
         location::NTuple{3, <:Real},
-        sky::SkySample = _SKY
+        sky::SkySample
 )
     n = length(sky.weight)
     plus = Vector{Float64}(undef, n)
@@ -79,21 +58,105 @@ function _sky_antenna(
     return plus, cross, delay
 end
 
+# Spherical Bessel combinations in Allen & Romano eq. (76). The direct form
+# cancels through O(α²), so a small separation uses the even series instead.
+function _overlap_coefficients(α::Real)
+    if abs(α) < 1.0e-2
+        α2 = α * α
+        α4 = α2 * α2
+        j0 = 1 - α2 / 6 + α4 / 120
+        j1_over_α = 1 / 3 - α2 / 30 + α4 / 840
+        j2_over_α2 = 1 / 15 - α2 / 210 + α4 / 7560
+        return (
+            5 * j0 - 10 * j1_over_α + 5 * j2_over_α2,
+            -10 * j0 + 40 * j1_over_α - 50 * j2_over_α2,
+            2.5 * j0 - 25 * j1_over_α + 87.5 * j2_over_α2
+        )
+    end
+    α2 = α * α
+    sine = sin(α)
+    cosine = cos(α)
+    j0 = sine / α
+    j1 = sine / α2 - cosine / α
+    j2 = (3 / α2 - 1) * sine / α - 3 * cosine / α2
+    inv = 1 / (2 * α2)
+    return (
+        inv * (10 * α2 * j0 - 20 * α * j1 + 10 * j2),
+        inv * (-20 * α2 * j0 + 80 * α * j1 - 100 * j2),
+        inv * (5 * α2 * j0 - 50 * α * j1 + 175 * j2)
+    )
+end
+
+function _pair_contractions(first::DetectorGeometry, second::DetectorGeometry)
+    left = response_tensor(first)
+    right = response_tensor(second)
+    origin = detector_location(first)
+    destination = detector_location(second)
+    separation = (
+        origin[1] - destination[1],
+        origin[2] - destination[2],
+        origin[3] - destination[3]
+    )
+    distance = sqrt(separation[1]^2 + separation[2]^2 + separation[3]^2)
+    direction = distance == 0 ? (0.0, 0.0, 0.0) :
+                (
+        separation[1] / distance, separation[2] / distance, separation[3] / distance)
+    contract = sum(left .* right)
+    left_arm = ntuple(
+        i -> left[i, 1] * direction[1] + left[i, 2] * direction[2] +
+             left[i, 3] * direction[3],
+        3)
+    right_arm = ntuple(
+        i -> right[i, 1] * direction[1] + right[i, 2] * direction[2] +
+             right[i, 3] * direction[3],
+        3)
+    mixed = left_arm[1] * right_arm[1] + left_arm[2] * right_arm[2] +
+            left_arm[3] * right_arm[3]
+    quartic = (direction[1] * left_arm[1] + direction[2] * left_arm[2] +
+               direction[3] * left_arm[3]) *
+              (direction[1] * right_arm[1] + direction[2] * right_arm[2] +
+               direction[3] * right_arm[3])
+    return contract, mixed, quartic, distance
+end
+
 """
     isotropic_overlap_reduction_function(frequencies, first, second) -> Vector{Float64}
 
 Normalized overlap reduction function of two [`DetectorGeometry`](@ref) values.
 Elevation and both arm tilts enter through [`response_tensor`](@ref) and
-[`detector_location`](@ref).
+[`detector_location`](@ref). The value is the Allen–Romano closed form, so it
+does not depend on a sky grid.
+"""
+function isotropic_overlap_reduction_function(
+        frequencies::AbstractVector{<:Real},
+        first::DetectorGeometry,
+        second::DetectorGeometry
+)
+    contract, mixed, quartic, distance = _pair_contractions(first, second)
+    out = Vector{Float64}(undef, length(frequencies))
+    for (i, frequency) in enumerate(frequencies)
+        α = 2π * frequency * distance / SPEED_OF_LIGHT
+        ρ1, ρ2, ρ3 = _overlap_coefficients(α)
+        out[i] = ρ1 * contract + ρ2 * mixed + ρ3 * quartic
+    end
+    return out
+end
+
+"""
+Quadrature of the same normalized overlap on `sky`. `weight` is `dΩ / 4π`.
+The closed form above is the production value; pass a sky sample only to
+compare a chosen quadrature.
 """
 function isotropic_overlap_reduction_function(
         frequencies::AbstractVector{<:Real},
         first::DetectorGeometry,
         second::DetectorGeometry,
-        sky::SkySample = _SKY
+        sky::SkySample
 )
-    plus_1, cross_1, delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
-    plus_2, cross_2, delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
+    plus_1, cross_1,
+    delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
+    plus_2, cross_2,
+    delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
     geometric = @. plus_1 * plus_2 + cross_1 * cross_2
     relative_delay = delay_1 .- delay_2
     weight = sky.weight

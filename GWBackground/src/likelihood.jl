@@ -103,8 +103,7 @@ end
 
 """Covariance of the flattened pair data. The diagonal likelihood ignores `Λ`."""
 function covariance(likelihood::DiagonalGaussianLikelihood, ::NamedTuple)
-    variance = _flatten(likelihood.layout.sigma .^ 2)
-    return Matrix(Diagonal(variance))
+    return Diagonal(_flatten(likelihood.layout.sigma .^ 2))
 end
 
 function covariance(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
@@ -139,10 +138,32 @@ function _log_density(mean::AbstractVector, observed::AbstractVector, covariance
     return -0.5 * (sum(abs2, whitened) + log_det + length(mean) * log(2π))
 end
 
+function _diagonal_log_likelihood(mean, observed, variance)
+    T = promote_type(eltype(mean), eltype(observed), eltype(variance))
+    chi2 = zero(T)
+    log_det = zero(T)
+    n = 0
+    for index in eachindex(mean, observed, variance)
+        chi2 += abs2(observed[index] - mean[index]) / variance[index]
+        log_det += log(variance[index])
+        n += 1
+    end
+    return -0.5 * (chi2 + log_det + n * log(2π))
+end
+
 """Gaussian log likelihood of the stored pair data."""
-function log_likelihood(
-        likelihood::Union{
-            DiagonalGaussianLikelihood, DenseGaussianLikelihood}, Λ::NamedTuple)
+function log_likelihood(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple)
+    # Elementwise residuals: the covariance is diagonal and independent of `Λ`,
+    # so a dense factorization would be quadratic storage and cubic work per
+    # density evaluation, including every amplitude-marginalization node.
+    return _diagonal_log_likelihood(
+        mean_cross_power(likelihood, Λ),
+        likelihood.layout.observed,
+        likelihood.layout.sigma .^ 2
+    )
+end
+
+function log_likelihood(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
     mean = _flatten(mean_cross_power(likelihood, Λ))
     observed = _flatten(likelihood.layout.observed)
     return _log_density(mean, observed, covariance(likelihood, Λ))
