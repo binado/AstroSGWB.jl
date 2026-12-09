@@ -74,7 +74,7 @@ introspecting a built model. Singleton instances (not `Type`s) pass through
         observation_time = observation_time)
 
     total_merger_rate := forward.rate
-    importance_relative_ess := normalized_ess(forward.weights)
+    importance_relative_ess := normalized_ess(forward.weights; strict = false)
 
     observed ~ MvNormal(
         Sh,
@@ -85,18 +85,18 @@ end
 
 function _score_catalog_likelihood(
         likelihood::GWBackground.DiagonalGaussianLikelihood,
-        eval
+        forward
 )
     return GWBackground._diagonal_log_likelihood_from_spectrum(
-        likelihood, eval.spectral_density)
+        likelihood, forward.spectral_density)
 end
 
 function _score_catalog_likelihood(
         likelihood::GWBackground.DenseGaussianLikelihood,
-        eval
+        forward
 )
     return GWBackground._dense_log_likelihood_from_moments(
-        likelihood, eval.spectral_density, eval.intensity_second_moment)
+        likelihood, forward.spectral_density, forward.intensity_second_moment)
 end
 
 """
@@ -114,13 +114,17 @@ the forward pass runs once and records `total_merger_rate` and `importance_relat
 )
     Λ ~ to_submodel(prior_model, false)
     if likelihood.model isa GWBackground.CatalogModel
-        eval = GWBackground._catalog_forward(
+        # `strict = false`: a NaN/`+Inf` importance weight at a wild NUTS proposal must
+        # reject that point (non-finite score -> `-Inf` below), not abort the chain.
+        forward = GWBackground._catalog_forward(
             likelihood.model, Λ;
-            need_second_moment = Val(likelihood isa GWBackground.DenseGaussianLikelihood)
+            need_second_moment = Val(likelihood isa GWBackground.DenseGaussianLikelihood),
+            strict = false
         )
-        total_merger_rate := eval.total_merger_rate
-        importance_relative_ess := eval.importance_relative_ess
-        Turing.@addlogprob! _score_catalog_likelihood(likelihood, eval)
+        total_merger_rate := forward.total_merger_rate
+        importance_relative_ess := forward.importance_relative_ess
+        score = _score_catalog_likelihood(likelihood, forward)
+        Turing.@addlogprob! isnan(score) ? oftype(score, -Inf) : score
     else
         Turing.@addlogprob! GWBackground.log_likelihood(likelihood, Λ)
     end

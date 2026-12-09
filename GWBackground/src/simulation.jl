@@ -2,8 +2,10 @@
 # `project_background` is deterministic. `simulate_background` draws with an
 # `AbstractRNG`; with detector noise off, the pair spectra sit on `γ_ab S_h`.
 
-# Factor of 2 for the unpolarized +/× split times the 5/2 normalized ORF scale.
-const _PAIR_RESPONSE_DENOMINATOR = 2 * NORMALIZED_ORF_SCALE
+# Multiplicative factor taking the per-pair projected power to `γ_ab S_h`: the 2 from the
+# unpolarized +/× split (`S_h = 2/T Σ|h|²`) times the 5/2 ORF normalization
+# (`γ = 5/2 ΣFF`). It multiplies the spectrum; it is not a divisor.
+const _PAIR_RESPONSE_SCALE = 2 * NORMALIZED_ORF_SCALE
 const BACKGROUND_FORMAT_VERSION = 2
 
 """One realized background on a detector network."""
@@ -94,7 +96,7 @@ function project_background(
             end
         end
     end
-    spectrum = _PAIR_RESPONSE_DENOMINATOR .* Matrix(transpose(power_t)) ./ duration
+    spectrum = _PAIR_RESPONSE_SCALE .* Matrix(transpose(power_t)) ./ duration
     return BackgroundDraw(freq_vec, spectrum, [length(sources)])
 end
 

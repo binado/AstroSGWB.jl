@@ -25,7 +25,7 @@ Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 # GravitationalWaves.jl#75 (closes #73).
 GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "790f4ade68a73afd63d639f0ecd72b4c0833a659"}
 FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
-BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl"}
+BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl", rev = "134040163d90df97aeb2b6bd1b964299e562c9f6"}
 
 [compat]
 ADTypes = "1"

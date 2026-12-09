@@ -286,20 +286,20 @@ md"""
 """
 
 # ╔═╡ 1f5a4b3c-6d7e-4f8a-9b0c-1d2e3f4a5b6c
-summarystats(chain)
+chain === nothing ? md"No chain (DEBUG mode)." : summarystats(chain)
 
 # ╔═╡ 2a6b5c4d-7e8f-4a9b-0c1d-2e3f4a5b6c7d
-FlexiChains.mtraceplot(chain)
+chain === nothing ? nothing : FlexiChains.mtraceplot(chain)
 
 # ╔═╡ 3b7c6d5e-8f9a-4b0c-1d2e-3f4a5b6c7d8e
-begin
+if chain !== nothing
     n_draws = size(chain, 1)
     autocor_maxlag = min(100, max(1, n_draws - 1))
     FlexiChains.mautocorplot(chain; lags = 1:autocor_maxlag)
 end
 
 # ╔═╡ 4c8d7e6f-9a0b-4c1d-2e3f-4a5b6c7d8e9f
-begin
+if chain !== nothing
     chain_params = FlexiChains.parameters(chain)
     fig = if length(chain_params) >= 2
         pairplot(chain)

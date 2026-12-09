@@ -3,6 +3,8 @@
 
 # NaN or +Inf log weights are bugs in the target density, not a statistical property of
 # the sample. `-Inf` (a draw outside the target's support) is legitimate.
+_isbad_log_weight(value) = isnan(value) || value == Inf
+
 function _check_log_weights(log_weights::AbstractVector{<:Real})
     for (index, value) in pairs(log_weights)
         (isnan(value) || value == Inf) && throw(ArgumentError(
@@ -14,11 +16,16 @@ end
 
 """
 Kish effective sample size as a fraction of the draw count. Zero when every draw lies
-outside the target's support (all `-Inf`); NaN or `+Inf` log weights throw.
+outside the target's support (all `-Inf`); NaN or `+Inf` log weights throw, unless
+`strict = false`, which returns `NaN` so a sampler can reject the point instead of aborting.
 """
-function relative_ess(log_weights::AbstractVector{<:Real})
+function relative_ess(log_weights::AbstractVector{<:Real}; strict::Bool = true)
     isempty(log_weights) && throw(ArgumentError("log_weights must not be empty"))
-    _check_log_weights(log_weights)
+    if strict
+        _check_log_weights(log_weights)
+    elseif any(_isbad_log_weight, log_weights)
+        return float(eltype(log_weights))(NaN)
+    end
     offset = maximum(log_weights)
     isfinite(offset) || return zero(float(eltype(log_weights)))
     weights = exp.(log_weights .- offset)
@@ -275,6 +282,10 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
     end
 end
 
+# The redshift window `[minimum_redshift, maximum_redshift]` must start at or above
+# `catalog.reference_redshift`: sources below the reference redshift are not integrated,
+# so the spectrum and `total_merger_rate` omit the local volume `z < reference_redshift`.
+# Build the catalog at the lower edge of the window to include it.
 function CatalogModel(
         catalog::ReferenceCatalog;
         frequencies,
@@ -338,22 +349,27 @@ _uniform_weights(intensity) = fill(1 / size(intensity, 2), size(intensity, 2))
 _weighted_gram(intensity, weights) = (intensity .* weights') * transpose(intensity)
 
 # `nothing` stands for uniform weights; no length-n vector is ever built for it.
-_log_weights(model::CatalogModel, Λ::NamedTuple) = _log_weights(model.reweighting, model, Λ)
-_log_weights(::Nothing, ::CatalogModel, ::NamedTuple) = nothing
-function _log_weights(reweighting::Reweighting, model::CatalogModel, Λ::NamedTuple)
+# `strict = false` lets NaN/`+Inf` propagate (see `_catalog_forward`).
+function _log_weights(model::CatalogModel, Λ::NamedTuple; strict::Bool = true)
+    return _log_weights(model.reweighting, model, Λ, strict)
+end
+_log_weights(::Nothing, ::CatalogModel, ::NamedTuple, ::Bool) = nothing
+function _log_weights(
+        reweighting::Reweighting, model::CatalogModel, Λ::NamedTuple, strict::Bool)
     target = reweighting.log_prob(model.intrinsic, Λ)
     length(target) == length(model.proposal_log_prob) || throw(DimensionMismatch(
         "log_prob returned $(length(target)) values for " *
         "$(length(model.proposal_log_prob)) draws"))
-    return _check_log_weights(target .- model.proposal_log_prob)
+    log_w = target .- model.proposal_log_prob
+    return strict ? _check_log_weights(log_w) : log_w
 end
 
 # Self-normalized weights `exp(log w) / n`, shared by the spectrum and the second moment.
 _draw_weights(::Nothing) = nothing
 _draw_weights(log_weights) = exp.(log_weights) ./ length(log_weights)
 
-_relative_ess(::Nothing) = 1.0
-_relative_ess(log_weights) = relative_ess(log_weights)
+_relative_ess(::Nothing; strict::Bool = true) = 1.0
+_relative_ess(log_weights; strict::Bool = true) = relative_ess(log_weights; strict)
 
 function _cosmology(::CatalogModel{C}, Λ::NamedTuple) where {C <: AbstractCosmology}
     return cosmology(C, Λ)
@@ -472,15 +488,16 @@ end
 function _catalog_forward(
         model::CatalogModel,
         Λ::NamedTuple;
-        need_second_moment::Val = Val(false)
+        need_second_moment::Val = Val(false),
+        strict::Bool = true
 )
     cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
-    log_w = _log_weights(model, Λ)
+    log_w = _log_weights(model, Λ; strict)
     weights = _draw_weights(log_w)
     nodes = _node_intensity(model, _mean_intensity(model, weights))
     spec = INCLINATION_MEAN .* (nodes * kernel)
     total_rate = _total_merger_rate(model, cosmo, rate)
-    ess = _relative_ess(log_w)
+    ess = _relative_ess(log_w; strict)
     second_moment = _maybe_second_moment(
         need_second_moment, model, cosmo, kernel, ratio, weights)
     return (;

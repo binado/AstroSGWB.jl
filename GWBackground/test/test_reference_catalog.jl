@@ -215,6 +215,7 @@ end
     @test_throws ArgumentError spectral_density(
         _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0]), _Λ)
     @test_throws ArgumentError relative_ess([0.0, NaN])
+    @test isnan(relative_ess([0.0, NaN]; strict = false))
     @test_throws ArgumentError relative_ess([0.0, Inf])
     # A rate callable of the wrong length is caught.
     bad_rate = CatalogModel(
