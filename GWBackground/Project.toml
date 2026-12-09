@@ -22,8 +22,8 @@ TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 [sources]
 # Path deps that are workspace members are sourced from the repo-root Project.toml.
 # Repeating `../…` here makes Pkg's manifest-path check fail inside the workspace.
-# Pinned to the commit https://github.com/binado/GravitationalWaves.jl/issues/73 was filed against.
-GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
+# GravitationalWaves.jl#75 (closes #73). Distributions, including the LAL megaparsec.
+GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "790f4ade68a73afd63d639f0ecd72b4c0833a659"}
 FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
 # FrequencyDomainWaveforms' own [sources] are relative paths. Those siblings are not
 # on disk during resolve, so the same commit is declared here.

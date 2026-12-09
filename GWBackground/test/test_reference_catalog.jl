@@ -3,7 +3,7 @@ using ForwardDiff
 using GWBackground:
                     CatalogModel,
                     FlatLCDM,
-                    OrderedUniformMassPair,
+                    OrderedUniformSourceMassPair,
                     ReferenceCatalog,
                     importance_relative_ess,
                     intensity_second_moment,
@@ -81,8 +81,8 @@ end
 
 @testset "a shifted mass window reweights the catalog" begin
     masses = (source_frame_mass_1 = [1.4, 2.5], source_frame_mass_2 = [1.25, 1.4])
-    proposal = OrderedUniformMassPair(; minimum_mass = 1.0, mass_width = 2.0)
-    target = OrderedUniformMassPair(; minimum_mass = 1.2, mass_width = 0.5)
+    proposal = OrderedUniformSourceMassPair(; low = 1.0, high = 3.0)
+    target = OrderedUniformSourceMassPair(; low = 1.2, high = 1.7)
     proposal_log_prob = [logpdf(proposal, [
                              masses.source_frame_mass_1[i], masses.source_frame_mass_2[i]])
                          for i in 1:2]

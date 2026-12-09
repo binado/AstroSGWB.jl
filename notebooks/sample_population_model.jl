@@ -13,7 +13,7 @@ begin
                         DEFAULT_Z_GRID,
                         FlatLCDM,
                         cosmology,
-                        OrderedUniformMassPair,
+                        OrderedUniformSourceMassPair,
                         AlignedSpinChiSimple,
                         MadauDickinsonSourceFrame,
                         RedshiftInterpolatedDistribution,
@@ -87,8 +87,7 @@ begin
             z_grid)
         spin = AlignedSpinChiSimple(a_max = Λ.a_max)
         return product_distribution((
-            mass = OrderedUniformMassPair(;
-                minimum_mass = Λ.m_low, mass_width = Λ.m_high - Λ.m_low),
+            mass = OrderedUniformSourceMassPair(; low = Λ.m_low, high = Λ.m_high),
             redshift = z_d,
             χ₁ = spin,
             χ₂ = spin,

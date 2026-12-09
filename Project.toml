@@ -25,8 +25,8 @@ GWBackground = {path = "GWBackground"}
 GWBackgroundInference = {path = "GWBackgroundInference"}
 GWBackgroundImportanceModels = {path = "GWBackgroundImportanceModels"}
 # packages/GWDistributions inside GravitationalWaves.jl (same UUID as the removed copy).
-# Pinned to the commit the gap in https://github.com/binado/GravitationalWaves.jl/issues/73 was filed against.
-GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
+# GravitationalWaves.jl#75 (closes #73).
+GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "790f4ade68a73afd63d639f0ecd72b4c0833a659"}
 FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
 AbstractWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/AbstractWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
 GWParameterConversion = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWParameterConversion", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}

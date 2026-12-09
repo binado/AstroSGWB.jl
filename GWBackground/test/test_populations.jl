@@ -4,7 +4,7 @@ using Distributions: cdf, insupport, logpdf, Normal, quantile
 using Random
 
 @testset "ordered mass, spin, tide, and cosine laws" begin
-    uniform = OrderedUniformMassPair(; minimum_mass = 1.1, mass_width = 1.4)
+    uniform = OrderedUniformSourceMassPair(; low = 1.1, high = 2.5)
     @test logpdf(uniform, (2.0, 1.5)) ≈ log(2) - 2 * log(1.4)
     @test logpdf(uniform, (1.5, 2.0)) == -Inf
     @test logpdf(uniform, (3.0, 1.2)) == -Inf
@@ -36,8 +36,8 @@ using Random
 end
 
 @testset "COBA draws and site logpdf" begin
-    pop = COBA{OrderedUniformMassPair}()
-    Λ = (minimum_mass = 1.0, mass_width = 1.5)
+    pop = COBA{OrderedUniformSourceMassPair}()
+    Λ = (low = 1.0, high = 2.5)
     samples = rand(MersenneTwister(2), pop, Λ, 8)
     @test length(samples.source_frame_mass_1) == 8
     @test all(samples.source_frame_mass_1 .>= samples.source_frame_mass_2)

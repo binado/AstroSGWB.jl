@@ -43,13 +43,13 @@ using LinearAlgebra
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDistributions
-import GWDistributions: normalizer, source_frame_distribution
+import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
 using BackgroundCosmology
 # Both packages export `luminosity_distance`. The cosmology function is the one
 # callers of this package have always received.
 import BackgroundCosmology: luminosity_distance
 
-include("shims/gwdistributions.jl")
+include("redshift.jl")
 include("populations/coba.jl")
 include("populations/io.jl")
 include("constants.jl")
@@ -159,9 +159,8 @@ export madau_dickinson_source_frame_distribution,
        normalizer
 
 # Priors
-export OrderedUniformMassPair,
+export OrderedUniformSourceMassPair,
        OrderedGaussianMassPair,
-       AbstractMassPair,
        UniformAlignedSpin,
        UniformTidal,
        UniformCosine,

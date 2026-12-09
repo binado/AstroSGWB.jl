@@ -1,11 +1,12 @@
 """
     COBA{M}(; maximum_aligned_spin=0.05, maximum_tidal_deformability=2000)
 
-Source-frame intrinsic population: an [`AbstractMassPair`](@ref) law `M`, two
+Source-frame intrinsic population: a source-mass pair law `M`
+([`OrderedUniformSourceMassPair`](@ref) or [`OrderedGaussianMassPair`](@ref)), two
 [`UniformAlignedSpin`](@ref) components, two [`UniformTidal`](@ref) components, and an
 isotropic [`UniformCosine`](@ref) inclination. Redshift is not part of this law.
 """
-struct COBA{M <: AbstractMassPair}
+struct COBA{M <: GWDistributions.SourceMassPairDistribution}
     maximum_aligned_spin::Float64
     maximum_tidal_deformability::Float64
 end
@@ -13,7 +14,7 @@ end
 function COBA{M}(;
         maximum_aligned_spin::Real = 0.05,
         maximum_tidal_deformability::Real = 2000.0
-) where {M <: AbstractMassPair}
+) where {M <: GWDistributions.SourceMassPairDistribution}
     maximum_aligned_spin > 0 ||
         throw(ArgumentError("maximum_aligned_spin must be positive"))
     maximum_tidal_deformability > 0 ||
@@ -31,9 +32,8 @@ const COBA_SITES = (
     :inclination
 )
 
-function _mass_law(::Type{OrderedUniformMassPair}, Λ::NamedTuple)
-    return OrderedUniformMassPair(;
-        minimum_mass = Λ.minimum_mass, mass_width = Λ.mass_width)
+function _mass_law(::Type{OrderedUniformSourceMassPair}, Λ::NamedTuple)
+    return OrderedUniformSourceMassPair(; low = Λ.low, high = Λ.high)
 end
 
 function _mass_law(::Type{OrderedGaussianMassPair}, Λ::NamedTuple)
@@ -48,8 +48,8 @@ end
 function Random.rand(rng::AbstractRNG, pop::COBA{M}, Λ::NamedTuple, n::Integer) where {M}
     n >= 0 || throw(ArgumentError("n must be non-negative"))
     mass = _mass_law(M, Λ)
-    spin = UniformAlignedSpin(; maximum = pop.maximum_aligned_spin)
-    tide = UniformTidal(; maximum = pop.maximum_tidal_deformability)
+    spin = UniformAlignedSpin(; a_max = pop.maximum_aligned_spin)
+    tide = UniformTidal(; lambda_max = pop.maximum_tidal_deformability)
     inclination = UniformCosine()
     m1 = Vector{Float64}(undef, n)
     m2 = Vector{Float64}(undef, n)
@@ -97,12 +97,12 @@ function Distributions.logpdf(
         end
     end
     if :spin_1z in sites || :spin_2z in sites
-        spin = UniformAlignedSpin(; maximum = pop.maximum_aligned_spin)
+        spin = UniformAlignedSpin(; a_max = pop.maximum_aligned_spin)
         :spin_1z in sites && (out .+= logpdf.(Ref(spin), samples.spin_1z))
         :spin_2z in sites && (out .+= logpdf.(Ref(spin), samples.spin_2z))
     end
     if :lambda_1 in sites || :lambda_2 in sites
-        tide = UniformTidal(; maximum = pop.maximum_tidal_deformability)
+        tide = UniformTidal(; lambda_max = pop.maximum_tidal_deformability)
         :lambda_1 in sites && (out .+= logpdf.(Ref(tide), samples.lambda_1))
         :lambda_2 in sites && (out .+= logpdf.(Ref(tide), samples.lambda_2))
     end
