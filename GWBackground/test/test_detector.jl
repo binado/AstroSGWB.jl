@@ -2,26 +2,18 @@ using FastGaussQuadrature: gausslegendre
 using GWBackground
 using GWBackground:
     Detector,
-    DetectorGeometry,
     Network,
-    PowerSpectralDensity,
-    antenna_pattern,
-    detector_geometry,
-    detector_location,
+    SkySample,
+    detector_pairs,
     effective_psd,
-    gaussian_bin_scale,
     frequency_bin_width,
-    default_detector_data_dir,
+    gaussian_bin_scale,
     isotropic_overlap_reduction_function,
-    load_detector,
     network_cross_power_std,
     overlap_reduction_function,
     pair_cross_power_std,
-    detector_pairs,
     pairwise_overlap_reduction_function,
-    response_tensor,
-    select_network,
-    time_delay_from_geocenter
+    select_network
 using NPZ
 using Test
 
@@ -40,55 +32,47 @@ using Test
     else
         data = NPZ.npzread(path)
         freqs = Vector{Float64}(vec(data["frequencies"]))
-        pairs = (("H1", "L1", "H1_L1"), ("H1", "V1", "H1_V1"), ("L1", "V1", "L1_V1"))
+        network = Network([:H1, :L1, :V1])
+        pairs = ((:H1, :L1, "H1_L1"), (:H1, :V1, "H1_V1"), (:L1, :V1, "L1_V1"))
         for (n1, n2, key) in pairs
             ref = Vector{Float64}(vec(data[key]))
-            d1 = Detector(n1)
-            d2 = Detector(n2)
-            jl = overlap_reduction_function(d1, d2, freqs)
+            jl = overlap_reduction_function(network[n1].detector, network[n2].detector, freqs)
             @test size(jl) == size(ref)
             @test maximum(abs, jl .- ref) < 3.0e-3
         end
-        dets = [Detector("H1"), Detector("L1"), Detector("V1")]
-        pw = pairwise_overlap_reduction_function(dets, freqs)
+        pw = pairwise_overlap_reduction_function(network.detectors, freqs)
         @test maximum(abs, pw[1, 2, :] .- Vector{Float64}(vec(data["H1_L1"]))) < 3.0e-3
         @test maximum(abs, pw[1, 3, :] .- Vector{Float64}(vec(data["H1_V1"]))) < 3.0e-3
         @test maximum(abs, pw[2, 3, :] .- Vector{Float64}(vec(data["L1_V1"]))) < 3.0e-3
     end
 end
 
-@testset "PowerSpectralDensity file load" begin
-    noise = joinpath(default_detector_data_dir(), "noise_curves", "AplusDesign_psd.txt")
-    psd_obj = PowerSpectralDensity(noise; curve_type = :psd)
-    x_min = first(psd_obj.frequency)
-    x_max = last(psd_obj.frequency)
-    ε = 1.0e-6 * (x_max - x_min)
-    v = psd_obj([20.0, 100.0, 1.0e6])
-    @test isfinite(v[1]) && isfinite(v[2])
-    @test v[3] == Inf
-    @test psd_obj(x_min) == psd_obj.psd[1]
-    @test psd_obj(x_max) == psd_obj.psd[end]
-    @test psd_obj(x_min - ε) == Inf
-    @test psd_obj(x_max + ε) == Inf
+@testset "out-of-band bins carry no weight in the effective PSD" begin
+    eff = effective_psd(Network([:H1, :L1]), [100.0, 1.0e6])
+    @test isfinite(eff[1])
+    @test eff[2] == Inf
 end
 
-@testset "Detector from vendored TOML" begin
-    d = Detector("H1")
-    @test d.name == "H1"
-    @test d.length == 4.0
-    @test_throws ArgumentError Detector("NONEXISTENT_DETECTOR_XYZ")
-    v = Detector("V1")
-    @test v.name == "V1"
-    @test v.length == 3.0
+@testset "Network from built-in detectors" begin
+    network = Network([:H1, :V1])
+    @test network.names == [:H1, :V1]
+    @test network[:H1].detector isa Detector
+    @test_throws ArgumentError Network([:NONEXISTENT_DETECTOR_XYZ])
+    @test_throws ArgumentError network[:L1]
+    # A curve override replaces the default sensitivity of just that detector.
+    custom = Network([:S1, :H1]; psds = (; S1 = :ET_000A_18_ETD_hlf))
+    @test custom[:S1].psd.values != Network([:S1])[:S1].psd.values
+    @test custom[:H1].psd.values == network[:H1].psd.values
+    @test_throws ArgumentError Network([:S1]; psds = (; S1 = :no_such_curve))
 end
 
 @testset "effective_psd and gaussian_bin_scale" begin
-    d1 = Detector("H1")
-    d2 = Detector("L1")
+    network = Network([:H1, :L1])
     f = collect(range(20.0; step = 20.0, length = 16))
-    eff = effective_psd([d1, d2], f)
+    eff = effective_psd(network, f)
     @test length(eff) == length(f)
     @test all(isfinite, eff) && all(eff .> 0)
+    @test_throws ArgumentError effective_psd(Network([:H1]), f)
     scale = gaussian_bin_scale(;
         effective_psd = eff,
         frequencies = f,
@@ -98,30 +82,20 @@ end
     @test all(isfinite, scale) && all(scale .> 0)
 end
 
-@testset "response tensors include elevation and tilt" begin
-    flat = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.0, 0.0)
-    tilted = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.2, -0.1)
-    raised = DetectorGeometry(0.4, -2.0, 150.0, 0.3, 0.3 + π / 2, 0.0, 0.0)
-    @test response_tensor(tilted) ≉ response_tensor(flat)
-    @test detector_location(raised)[3] > detector_location(flat)[3]
-    plus, cross = antenna_pattern(
-        response_tensor(flat), 0.1;
-        right_ascension = 1.2, declination = -0.4, polarization_angle = 0.3
-    )
-    @test isfinite(plus) && isfinite(cross)
-    delay = time_delay_from_geocenter(
-        detector_location(flat), 0.0;
-        right_ascension = 1.2, declination = -0.4
-    )
-    @test abs(delay) < 0.05
-    @test_throws DimensionMismatch antenna_pattern(
-        zeros(2, 2), 0.0;
-        right_ascension = 0.0, declination = 0.0, polarization_angle = 0.0
-    )
+@testset "tilt and elevation enter the response and the overlap" begin
+    flat = Detector(; latitude = 0.4, longitude = -2.0, xarm_azimuth = 0.3, yarm_azimuth = 0.3 + π / 2, arm_lengths = (4000.0, 4000.0))
+    tilted = Detector(; latitude = 0.4, longitude = -2.0, xarm_azimuth = 0.3, yarm_azimuth = 0.3 + π / 2, xarm_tilt = 0.2, yarm_tilt = -0.1, arm_lengths = (4000.0, 4000.0))
+    raised = Detector(; latitude = 0.4, longitude = -2.0, elevation = 150.0, xarm_azimuth = 0.3, yarm_azimuth = 0.3 + π / 2, arm_lengths = (4000.0, 4000.0))
+    @test GWBackground.detector_tensor(tilted) ≉ GWBackground.detector_tensor(flat)
+    @test raised.vertex[3] > flat.vertex[3]
+    partner = Network([:V1])[:V1].detector
+    reference = overlap_reduction_function(flat, partner, [100.0])
+    @test overlap_reduction_function(tilted, partner, [100.0]) ≉ reference
+    @test overlap_reduction_function(raised, partner, [100.0]) ≉ reference
 end
 
 @testset "co-located L-shaped detectors have unit overlap" begin
-    here = DetectorGeometry(0.6, 1.1, 20.0, 0.2, 0.2 + π / 2, 0.0, 0.0)
+    here = Detector(; latitude = 0.6, longitude = 1.1, elevation = 20.0, xarm_azimuth = 0.2, yarm_azimuth = 0.2 + π / 2, arm_lengths = (4000.0, 4000.0))
     γ = isotropic_overlap_reduction_function(here, here, [0.0, 30.0])
     @test γ ≈ [1.0, 1.0] atol = 1.0e-12
 end
@@ -158,42 +132,42 @@ function _gauss_sky(n_mu, n_phi)
 end
 
 @testset "closed-form overlap matches a resolved sky integral" begin
-    h1 = detector_geometry(Detector("H1"))
-    l1 = detector_geometry(Detector("L1"))
-    v1 = detector_geometry(Detector("V1"))
+    network = Network([:H1, :L1, :V1])
+    h1, l1, v1 = network[:H1].detector, network[:L1].detector, network[:V1].detector
     frequencies = [0.0, 25.0, 100.0, 200.0, 500.0]
     sky = _gauss_sky(64, 128)
     for (first, second) in ((h1, l1), (h1, v1), (l1, v1))
         analytic = isotropic_overlap_reduction_function(first, second, frequencies)
         numeric = isotropic_overlap_reduction_function(first, second, frequencies, sky)
         @test analytic ≈ numeric atol = 1.0e-10
-        d1 = response_tensor(first)
-        d2 = response_tensor(second)
+        d1 = GWBackground.detector_tensor(first)
+        d2 = GWBackground.detector_tensor(second)
         @test analytic[1] ≈ 2 * sum(d1 .* d2) atol = 1.0e-12
     end
-    flat = DetectorGeometry(0.7, -2.0, 0.0, 0.4, 0.4 + π / 2, 0.0, 0.0)
-    tilted = DetectorGeometry(0.7, -2.0, 0.0, 0.4, 0.4 + π / 2, 0.25, -0.15)
-    raised = DetectorGeometry(0.7, -2.0, 2.0e3, 0.4, 0.4 + π / 2, 0.0, 0.0)
-    partner = detector_geometry(Detector("V1"))
-    reference = isotropic_overlap_reduction_function(flat, partner, [100.0])
-    @test isotropic_overlap_reduction_function(tilted, partner, [100.0]) ≉ reference
-    @test isotropic_overlap_reduction_function(raised, partner, [100.0]) ≉ reference
+    flat = Detector(; latitude = 0.7, longitude = -2.0, xarm_azimuth = 0.4, yarm_azimuth = 0.4 + π / 2, arm_lengths = (4000.0, 4000.0))
+    tilted = Detector(; latitude = 0.7, longitude = -2.0, xarm_azimuth = 0.4, yarm_azimuth = 0.4 + π / 2, xarm_tilt = 0.25, yarm_tilt = -0.15, arm_lengths = (4000.0, 4000.0))
+    raised = Detector(; latitude = 0.7, longitude = -2.0, elevation = 2.0e3, xarm_azimuth = 0.4, yarm_azimuth = 0.4 + π / 2, arm_lengths = (4000.0, 4000.0))
+    reference = isotropic_overlap_reduction_function(flat, v1, [100.0])
+    @test isotropic_overlap_reduction_function(tilted, v1, [100.0]) ≉ reference
+    @test isotropic_overlap_reduction_function(raised, v1, [100.0]) ≉ reference
 end
 
 @testset "network pairs and cross-power scales" begin
-    network = Network([load_detector("V1"), load_detector("H1"), load_detector("L1")])
-    @test detector_pairs(network) == [("H1", "L1"), ("H1", "V1"), ("L1", "V1")]
-    @test_throws ArgumentError select_network(("H1", "K1"), network.detectors)
-    @test_throws ArgumentError Network([Detector("H1"), Detector("H1")])
+    network = Network([:V1, :H1, :L1])
+    @test detector_pairs(network) == [(:H1, :L1), (:H1, :V1), (:L1, :V1)]
+    @test [e.detector for e in (network[:V1], network[:H1])] ==
+        select_network(network, [:V1, :H1]).detectors
+    @test_throws ArgumentError select_network(Network([:H1, :L1]), [:H1, :K1])
+    @test_throws ArgumentError Network([:H1, :H1])
+    pair = Network([:H1, :L1])
     f = [20.0, 40.0, 60.0]
-    h1, l1 = Detector("H1"), Detector("L1")
-    γ = overlap_reduction_function(h1, l1, f)
-    σ_pair = pair_cross_power_std(h1.psd(f), l1.psd(f), f; observation_time = 1.0)
-    σ_network = network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0)
+    h1, l1 = pair[:H1], pair[:L1]
+    γ = overlap_reduction_function(h1.detector, l1.detector, f)
+    σ_pair = pair_cross_power_std(GWBackground.psd.(f, h1.psd; outside = :inf), GWBackground.psd.(f, l1.psd; outside = :inf), f; observation_time = 1.0)
+    σ_network = network_cross_power_std(effective_psd(pair, f), f; observation_time = 1.0)
     @test σ_network ≈ σ_pair ./ abs.(γ) rtol = 1.0e-10
-    @test network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0) ≈
-        gaussian_bin_scale(;
-        effective_psd = effective_psd([h1, l1], f),
+    @test σ_network ≈ gaussian_bin_scale(;
+        effective_psd = effective_psd(pair, f),
         frequencies = f,
         observation_time = 1.0
     )

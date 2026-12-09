@@ -1,0 +1,71 @@
+# A detector network pairs each GWDetectors.Detector (geometry only) with the
+# GWNoise.TabulatedPSD that describes its sensitivity, under a unique name.
+
+_load_curve(curve::TabulatedPSD) = curve
+_load_curve(name::Union{Symbol, AbstractString}) = TabulatedPSD(name)
+
+"""
+    Network(names, detectors, psds)
+    Network(names; psds = (;))
+
+Detectors with unique names, each with its noise curve. [`detector_pairs`](@ref) walks
+unordered pairs in sorted-name order.
+
+The `names` form looks each name up in `GWDetectors.detectors` and takes its curve from
+`GWDetectors.sensitivities`. `psds` is a `NamedTuple` (or `Dict`) from a name to a bundled
+curve name (see `GWNoise.available_psds()`) or a `TabulatedPSD` and overrides that default.
+"""
+struct Network
+    names::Vector{Symbol}
+    detectors::Vector{Detector{Float64}}
+    psds::Vector{TabulatedPSD}
+    function Network(
+            names::AbstractVector{Symbol},
+            detectors::AbstractVector{<:Detector},
+            psds::AbstractVector{TabulatedPSD}
+        )
+        length(names) == length(detectors) == length(psds) ||
+            throw(DimensionMismatch("names, detectors and psds must have the same length"))
+        isempty(names) && throw(ArgumentError("a network needs at least one detector"))
+        allunique(names) || throw(ArgumentError("detector names must be unique; got $(names)"))
+        return new(collect(names), collect(Detector{Float64}, detectors), collect(psds))
+    end
+end
+
+function Network(names; psds = (;))
+    symbols = Symbol.(collect(names))
+    detectors = map(symbols) do name
+        haskey(GWDetectors.detectors, name) ||
+            throw(ArgumentError("unknown detector name $(repr(name))"))
+        GWDetectors.detectors[name]
+    end
+    curves = map(symbols) do name
+        _load_curve(get(psds, name, GWDetectors.sensitivities[name]))
+    end
+    return Network(symbols, detectors, curves)
+end
+
+Base.length(network::Network) = length(network.names)
+
+function Base.getindex(network::Network, name::Symbol)
+    index = findfirst(==(name), network.names)
+    index === nothing && throw(ArgumentError("network is missing detector $(repr(name))"))
+    return (; detector = network.detectors[index], psd = network.psds[index])
+end
+
+"""
+    select_network(network, names) -> Network
+
+Keep `names`, in that order.
+"""
+function select_network(network::Network, names)
+    chosen = Symbol.(collect(names))
+    entries = [network[name] for name in chosen]
+    return Network(chosen, [e.detector for e in entries], [e.psd for e in entries])
+end
+
+"""Unordered detector pairs, as name tuples, in sorted-name order."""
+function detector_pairs(network::Network)
+    names = sort(network.names)
+    return [(names[i], names[j]) for i in 1:length(names) for j in (i + 1):length(names)]
+end

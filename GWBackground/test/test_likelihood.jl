@@ -3,10 +3,10 @@ using GWBackground:
     AbstractGaussianLikelihood,
     CatalogModel,
     DenseGaussianLikelihood,
-    Detector,
     DiagonalGaussianLikelihood,
     FlatLCDM,
     InspiralBackground,
+    Network,
     ReferenceCatalog,
     SkySample,
     amplitude_estimate,
@@ -44,7 +44,7 @@ function _likelihood_model()
     )
 end
 
-const _DETECTORS = [Detector("H1"), Detector("L1"), Detector("V1")]
+const _DETECTORS = Network([:H1, :L1, :V1])
 const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 30.0)
 
 function _sky(shift)
@@ -128,7 +128,7 @@ end
     @test isfinite(log_likelihood(inspiral_lik, _Λ))
 
     @test_throws ArgumentError DiagonalGaussianLikelihood(
-        model, [_DETECTORS[1]], frequencies, zeros(0, 2); observation_time = 1.0
+        model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
     )
     @test_throws DimensionMismatch cross_correlation_estimator(
         zeros(3, 1), _DETECTORS, frequencies
