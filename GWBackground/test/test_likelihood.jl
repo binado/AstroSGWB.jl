@@ -1,24 +1,24 @@
 using ForwardDiff
 using GWBackground:
-                    AbstractGaussianLikelihood,
-                    CatalogModel,
-                    DenseGaussianLikelihood,
-                    Detector,
-                    DiagonalGaussianLikelihood,
-                    FlatLCDM,
-                    InspiralBackground,
-                    ReferenceCatalog,
-                    SkySample,
-                    amplitude_estimate,
-                    amplitude_variance,
-                    amplitude_weights,
-                    covariance,
-                    cross_correlation_estimator,
-                    generalized_overlap_reduction_function,
-                    log_likelihood,
-                    luminosity_distance,
-                    mean_cross_power,
-                    spectral_density
+    AbstractGaussianLikelihood,
+    CatalogModel,
+    DenseGaussianLikelihood,
+    Detector,
+    DiagonalGaussianLikelihood,
+    FlatLCDM,
+    InspiralBackground,
+    ReferenceCatalog,
+    SkySample,
+    amplitude_estimate,
+    amplitude_variance,
+    amplitude_weights,
+    covariance,
+    cross_correlation_estimator,
+    generalized_overlap_reduction_function,
+    log_likelihood,
+    luminosity_distance,
+    mean_cross_power,
+    spectral_density
 using LinearAlgebra: Diagonal, diag, dot
 using Test
 
@@ -71,13 +71,16 @@ end
     spectrum = spectral_density(model, _Λ)
     signal = let
         provisional = DiagonalGaussianLikelihood(
-            model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0)
+            model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0
+        )
         mean_cross_power(provisional, _Λ)
     end
     diagonal = DiagonalGaussianLikelihood(
-        model, _DETECTORS, frequencies, signal; observation_time = 1.0)
+        model, _DETECTORS, frequencies, signal; observation_time = 1.0
+    )
     dense = DenseGaussianLikelihood(
-        model, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0)
+        model, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0
+    )
     @test diagonal isa AbstractGaussianLikelihood
     @test dense isa AbstractGaussianLikelihood
     @test mean_cross_power(diagonal, _Λ) ≈ signal
@@ -98,7 +101,7 @@ end
     flat = [signal[pair, bin] for pair in 1:3 for bin in 1:2]
     @test amplitude_estimate(weights, flat) ≈ 1
     @test amplitude_variance(weights, diagonal_covariance) ≈
-          1 / sum(flat .^ 2 ./ diag(diagonal_covariance))
+        1 / sum(flat .^ 2 ./ diag(diagonal_covariance))
 
     @test_throws ArgumentError amplitude_weights(dense, _Λ)
     @test cross_correlation_estimator(signal, _DETECTORS, frequencies) ≈ spectrum rtol = 1.0e-8
@@ -120,13 +123,16 @@ end
         redshift_quadrature_order = 8
     )
     inspiral_lik = DiagonalGaussianLikelihood(
-        inspiral, _DETECTORS, frequencies, signal; observation_time = 1.0)
+        inspiral, _DETECTORS, frequencies, signal; observation_time = 1.0
+    )
     @test isfinite(log_likelihood(inspiral_lik, _Λ))
 
     @test_throws ArgumentError DiagonalGaussianLikelihood(
-        model, [_DETECTORS[1]], frequencies, zeros(0, 2); observation_time = 1.0)
+        model, [_DETECTORS[1]], frequencies, zeros(0, 2); observation_time = 1.0
+    )
     @test_throws DimensionMismatch cross_correlation_estimator(
-        zeros(3, 1), _DETECTORS, frequencies)
+        zeros(3, 1), _DETECTORS, frequencies
+    )
 end
 
 function _reweighted_model()
@@ -160,12 +166,13 @@ function _test_μ_gradient(likelihood)
     step = 1.0e-4
     finite = (score(μ0 + step) - score(μ0 - step)) / (2 * step)
     @test isfinite(gradient)
-    @test gradient ≈ finite rtol = 1.0e-4
+    return @test gradient ≈ finite rtol = 1.0e-4
 end
 
 @testset "diagonal likelihood gradients follow the importance weights" begin
     likelihood = DiagonalGaussianLikelihood(
-        _reweighted_model(), _DETECTORS, [30.0, 60.0], zeros(3, 2); observation_time = 1.0)
+        _reweighted_model(), _DETECTORS, [30.0, 60.0], zeros(3, 2); observation_time = 1.0
+    )
     _test_μ_gradient(likelihood)
 end
 
@@ -173,9 +180,11 @@ end
     model = _reweighted_model()
     band = [30.0, 60.0]
     provisional = DenseGaussianLikelihood(
-        model, _DETECTORS, band, zeros(3, 2), _sky(0.0); observation_time = 1.0)
+        model, _DETECTORS, band, zeros(3, 2), _sky(0.0); observation_time = 1.0
+    )
     observed = 0.8 .* mean_cross_power(provisional, merge(_Λ, (; μ = 30.0)))
     likelihood = DenseGaussianLikelihood(
-        model, _DETECTORS, band, observed, _sky(0.0); observation_time = 1.0)
+        model, _DETECTORS, band, observed, _sky(0.0); observation_time = 1.0
+    )
     _test_μ_gradient(likelihood)
 end

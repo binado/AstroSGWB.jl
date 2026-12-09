@@ -44,7 +44,7 @@ const FIDUCIALS = (;
     Ξₙ = 1.91,
     γ = 2.7,
     κ = 3.0,
-    zpeak = 2.0
+    zpeak = 2.0,
 )
 
 # %% [markdown]
@@ -64,7 +64,8 @@ chain = load_chain(chain_path)
 # have no fiducial value to plot a truth line against. Restrict to the hyperparameters
 # `FIDUCIALS` actually declares.
 chain_params = filter(
-    p -> haskey(FIDUCIALS, Symbol(p)), FlexiChains.parameters(chain))
+    p -> haskey(FIDUCIALS, Symbol(p)), FlexiChains.parameters(chain)
+)
 
 # %% [markdown]
 # ## Data
@@ -111,11 +112,12 @@ begin
                 strokecolor = PLOT_CONFIG.primary_color,
                 strokewidth = PLOT_CONFIG.strokewidth
             ),
-            PairPlots.MarginQuantileText(margin_quantile_latex_formatter; color = :black)
+            PairPlots.MarginQuantileText(margin_quantile_latex_formatter; color = :black),
         )
         fig = pairplot(chn => viz, truths; labels = PARAM_LABELS)
     else
-        fap = Makie.density(chn;
+        fap = Makie.density(
+            chn;
             pool_chains = true,
             legend_position = :none,
             color = (PLOT_CONFIG.primary_color, PLOT_CONFIG.alpha),

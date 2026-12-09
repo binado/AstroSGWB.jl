@@ -14,7 +14,7 @@ const LOCAL_FIDUCIALS = (rate_scale = 1.0, weight_shift = 0.0)
 const LOCAL_THETA = (rate_scale = 1.1, weight_shift = 0.05)
 const LOCAL_PRIOR = (
     rate_scale = Uniform(0.5, 1.5),
-    weight_shift = Uniform(-0.2, 0.2)
+    weight_shift = Uniform(-0.2, 0.2),
 )
 const LOCAL_FREQUENCIES = [20.0, 40.0]
 const LOCAL_EFFECTIVE_PSD = [1.0, 1.0]
@@ -36,6 +36,6 @@ function local_problem_context()
         prior = LOCAL_PRIOR,
         frequencies = LOCAL_FREQUENCIES,
         effective_psd = LOCAL_EFFECTIVE_PSD,
-        observation_time = LOCAL_OBSERVATION_TIME
+        observation_time = LOCAL_OBSERVATION_TIME,
     )
 end

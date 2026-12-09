@@ -1,5 +1,8 @@
 fmt:
-    julia -e 'using JuliaFormatter; format(".")'
+    git ls-files -z -- '*.jl' | xargs -0 julia --project=@runic -m Runic --inplace
+
+fmt-check:
+    git ls-files -z -- '*.jl' | xargs -0 julia --project=@runic -m Runic --check
 
 test:
     julia --project=GWBackground -e 'using Pkg; Pkg.test()'

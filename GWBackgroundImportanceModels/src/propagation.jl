@@ -89,8 +89,10 @@ out-of-place form always copies.
 **Not idempotent** — applying it twice gives `Ξ⁻⁴`. Prefer the out-of-place form in
 reactive contexts (Pluto) where a cell may re-run.
 """
-function apply_gw_distance_correction!(polarization_power::AbstractMatrix{<:Real},
-        z::AbstractVector{<:Real}, prop::AbstractPropagation)
+function apply_gw_distance_correction!(
+        polarization_power::AbstractMatrix{<:Real},
+        z::AbstractVector{<:Real}, prop::AbstractPropagation
+    )
     _check_polarization_power_columns(polarization_power, z)
     @inbounds @views for j in eachindex(z)
         polarization_power[:, j] ./= gw_em_distance_ratio(z[j], prop)^2
@@ -100,14 +102,18 @@ end
 
 # Ξ ≡ 1: a true no-op resolved at compile time. The shape check is kept deliberately, so a
 # dimension bug does not stay hidden until the day someone changes the fiducial propagation.
-function apply_gw_distance_correction!(polarization_power::AbstractMatrix{<:Real},
-        z::AbstractVector{<:Real}, ::GR)
+function apply_gw_distance_correction!(
+        polarization_power::AbstractMatrix{<:Real},
+        z::AbstractVector{<:Real}, ::GR
+    )
     _check_polarization_power_columns(polarization_power, z)
     return polarization_power
 end
 
-function apply_gw_distance_correction(polarization_power::AbstractMatrix{<:Real},
-        z::AbstractVector{<:Real}, prop::AbstractPropagation)
+function apply_gw_distance_correction(
+        polarization_power::AbstractMatrix{<:Real},
+        z::AbstractVector{<:Real}, prop::AbstractPropagation
+    )
     return apply_gw_distance_correction!(copy(polarization_power), z, prop)
 end
 
@@ -127,7 +133,10 @@ function apply_gw_distance_correction!(c::SGWBCatalog, prop::AbstractPropagation
 end
 
 @inline function _check_polarization_power_columns(polarization_power, z)
-    size(polarization_power, 2) == length(z) || throw(DimensionMismatch(
-        "polarization-power matrix has $(size(polarization_power, 2)) sample columns but got $(length(z)) redshifts"))
+    size(polarization_power, 2) == length(z) || throw(
+        DimensionMismatch(
+            "polarization-power matrix has $(size(polarization_power, 2)) sample columns but got $(length(z)) redshifts"
+        )
+    )
     return nothing
 end

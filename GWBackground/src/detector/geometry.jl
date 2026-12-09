@@ -27,7 +27,7 @@ function detector_location(geometry::DetectorGeometry)
     return (
         (radius + elevation) * cos(lat) * cos(lon),
         (radius + elevation) * cos(lat) * sin(lon),
-        (radius * (1 - _WGS84_E2) + elevation) * sin(lat)
+        (radius * (1 - _WGS84_E2) + elevation) * sin(lat),
     )
 end
 
@@ -47,11 +47,11 @@ function response_tensor(geometry::DetectorGeometry)
         horizontal = cos(tilt)
         return (
             horizontal * (cos(azimuth) * north[1] + sin(azimuth) * east[1]) +
-            sin(tilt) * up[1],
+                sin(tilt) * up[1],
             horizontal * (cos(azimuth) * north[2] + sin(azimuth) * east[2]) +
-            sin(tilt) * up[2],
+                sin(tilt) * up[2],
             horizontal * (cos(azimuth) * north[3] + sin(azimuth) * east[3]) +
-            sin(tilt) * up[3]
+                sin(tilt) * up[3],
         )
     end
     x = arm(geometry.xarm_azimuth, geometry.xarm_tilt)

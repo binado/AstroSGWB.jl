@@ -21,8 +21,11 @@ end
 
 function GWBackgroundInference.rename_posterior_for_netcdf(chain::FlexiChain)
     names = [_netcdf_name(p) for p in FlexiChains.parameters(chain)]
-    allunique(names) || throw(ArgumentError(
-        "renaming parameters for netCDF produced duplicate names: $(names)"))
+    allunique(names) || throw(
+        ArgumentError(
+            "renaming parameters for netCDF produced duplicate names: $(names)"
+        )
+    )
     return FlexiChains.map_parameters(_netcdf_name, chain)
 end
 

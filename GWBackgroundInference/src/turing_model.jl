@@ -58,20 +58,23 @@ introspecting a built model. Singleton instances (not `Type`s) pass through
         effective_psd::AbstractVector{<:Real},
         observation_time::Real,
         average_mode::AbstractAverageMode
-)
+    )
     # `false`: no varname prefixing, so caller-side conditioning (`model | (; R₀ = …)`)
     # and scoring (`Turing.logjoint(model, θ)`) address the prior model's variables by the
     # same bare symbols the caller already uses.
     Λ ~ to_submodel(prior_model, false)
-    forward = forward_model(merger_rate_and_log_weights_fn, polarization_power, samples,
-        Λ; average_mode)
+    forward = forward_model(
+        merger_rate_and_log_weights_fn, polarization_power, samples,
+        Λ; average_mode
+    )
     Sh = forward.spectral_density
 
     # O(nfreq) elementwise work -- noise next to the weight contraction.
     scale = gaussian_bin_scale(;
         effective_psd = effective_psd,
         frequencies = frequencies,
-        observation_time = observation_time)
+        observation_time = observation_time
+    )
 
     total_merger_rate := forward.rate
     importance_relative_ess := normalized_ess(forward.weights; strict = false)
@@ -86,17 +89,19 @@ end
 function _score_catalog_likelihood(
         likelihood::GWBackground.DiagonalGaussianLikelihood,
         forward
-)
+    )
     return GWBackground._diagonal_log_likelihood_from_spectrum(
-        likelihood, forward.spectral_density)
+        likelihood, forward.spectral_density
+    )
 end
 
 function _score_catalog_likelihood(
         likelihood::GWBackground.DenseGaussianLikelihood,
         forward
-)
+    )
     return GWBackground._dense_log_likelihood_from_moments(
-        likelihood, forward.spectral_density, forward.intensity_second_moment)
+        likelihood, forward.spectral_density, forward.intensity_second_moment
+    )
 end
 
 """
@@ -111,7 +116,7 @@ the forward pass runs once and records `total_merger_rate` and `importance_relat
 @model function gwbackground_turing_model(
         likelihood::GWBackground.AbstractGaussianLikelihood,
         prior_model
-)
+    )
     Λ ~ to_submodel(prior_model, false)
     if likelihood.model isa GWBackground.CatalogModel
         # `strict = false`: a NaN/`+Inf` importance weight at a wild NUTS proposal must

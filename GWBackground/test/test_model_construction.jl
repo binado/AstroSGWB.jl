@@ -22,10 +22,10 @@ using GWBackgroundImportanceModels: ModifiedPropagation, propagation
     @test w(cosmology(FlatWCDM, Λ_w0), 1.0) ≈ -0.9
     z = [0.0, 0.5, 1.0, 2.0]
     d_L = luminosity_distance.(Ref(c), z)
-    @test d_L[1] ≈ 0.0 atol = 1e-8
+    @test d_L[1] ≈ 0.0 atol = 1.0e-8
     @test issorted(d_L)
     grid = distance_and_volume_grid(c, z)
-    @test grid.comoving_distance[1] ≈ 0.0 atol = 1e-8
+    @test grid.comoving_distance[1] ≈ 0.0 atol = 1.0e-8
     @test all(grid.differential_comoving_volume[2:end] .> 0)
-    @test grid.luminosity_distance ≈ d_L rtol = 1e-6
+    @test grid.luminosity_distance ≈ d_L rtol = 1.0e-6
 end

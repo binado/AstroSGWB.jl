@@ -1,15 +1,15 @@
 using FrequencyDomainWaveforms: TaylorF2
 using HDF5: create_group, h5open
 using GWBackground:
-                    BackgroundDraw,
-                    Detector,
-                    overlap_reduction_function,
-                    project_background,
-                    read_background,
-                    read_population_file,
-                    second_to_year,
-                    simulate_background,
-                    write_background
+    BackgroundDraw,
+    Detector,
+    overlap_reduction_function,
+    project_background,
+    read_background,
+    read_population_file,
+    second_to_year,
+    simulate_background,
+    write_background
 using Random: Xoshiro
 using Test
 
@@ -26,7 +26,7 @@ function _event()
         a_1 = 0.0,
         a_2 = 0.0,
         tilt_1 = 0.0,
-        tilt_2 = 0.0
+        tilt_2 = 0.0,
     )
 end
 
@@ -34,13 +34,17 @@ end
     detectors = [Detector("H1"), Detector("L1")]
     events = (_event(),)
     first = project_background(
-        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0)
+    )
     second = project_background(
-        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0)
+    )
     half = project_background(
-        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(500.0))
+        events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(500.0)
+    )
     empty = project_background(
-        (), TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0))
+        (), TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0)
+    )
     @test first.pair_spectral_density == second.pair_spectral_density
     @test first.segment_counts == [1]
     @test half.pair_spectral_density ≈ 2 .* first.pair_spectral_density
@@ -55,25 +59,31 @@ end
     spectrum = [1.0e-48, 4.0e-49, 1.0e-49]
     quiet = simulate_background(
         Xoshiro(1), spectrum, detectors, frequencies;
-        observation_time = 1.0, simulate_detector_noise = false)
+        observation_time = 1.0, simulate_detector_noise = false
+    )
     other = simulate_background(
         Xoshiro(2), spectrum, detectors, frequencies;
-        observation_time = 1.0, simulate_detector_noise = false)
+        observation_time = 1.0, simulate_detector_noise = false
+    )
     @test quiet.pair_spectral_density == other.pair_spectral_density
     for (index, (first, second)) in enumerate((("H1", "L1"), ("H1", "V1"), ("L1", "V1")))
         overlap = overlap_reduction_function(
-            Detector(first), Detector(second), frequencies)
+            Detector(first), Detector(second), frequencies
+        )
         @test quiet.pair_spectral_density[index, :] ≈ overlap .* spectrum
     end
     default_rng_draw = simulate_background(
-        spectrum, detectors, frequencies; observation_time = 1.0)
+        spectrum, detectors, frequencies; observation_time = 1.0
+    )
     @test default_rng_draw.pair_spectral_density ≈ quiet.pair_spectral_density
     noisy = simulate_background(
         Xoshiro(1), spectrum, detectors, frequencies;
-        observation_time = 1.0, simulate_detector_noise = true)
+        observation_time = 1.0, simulate_detector_noise = true
+    )
     again = simulate_background(
         Xoshiro(1), spectrum, detectors, frequencies;
-        observation_time = 1.0, simulate_detector_noise = true)
+        observation_time = 1.0, simulate_detector_noise = true
+    )
     @test noisy.pair_spectral_density == again.pair_spectral_density
     @test noisy.pair_spectral_density != quiet.pair_spectral_density
 end
@@ -90,7 +100,7 @@ end
 end
 
 function _write_columns(path, columns)
-    h5open(path, "w") do file
+    return h5open(path, "w") do file
         group = create_group(file, "source_parameters")
         for (name, values) in columns
             group[name] = values
@@ -128,8 +138,10 @@ end
     @test_throws ArgumentError read_population_file(tempname() * ".txt")
     dup_csv = tempname() * ".csv"
     open(dup_csv, "w") do io
-        println(io,
-            "distance,distance,right_ascension,declination,polarization_angle,source_frame_mass_1,source_frame_mass_2")
+        println(
+            io,
+            "distance,distance,right_ascension,declination,polarization_angle,source_frame_mass_1,source_frame_mass_2"
+        )
         println(io, "100,200,0.1,0.2,0.3,1.4,1.2")
     end
     @test_throws ArgumentError read_population_file(dup_csv)
@@ -144,16 +156,19 @@ end
     generator = TaylorF2()
     @test waveform_parameters(source, generator).theta_jn == 0.0
     @test waveform_parameters(merge(source, (inclination = 0.7,)), generator).theta_jn ==
-          0.7
+        0.7
     @test_throws ArgumentError waveform_parameters(
-        merge(source, (spin_1z = 0.1,)), generator)
+        merge(source, (spin_1z = 0.1,)), generator
+    )
     @test_throws ArgumentError GWBackground._event_sky(source)
 end
 
 @testset "population catalogue rejects incomplete files" begin
     header(columns) = join(columns, ",")
-    full = ["distance", "right_ascension", "declination", "polarization_angle",
-        "source_frame_mass_1", "source_frame_mass_2"]
+    full = [
+        "distance", "right_ascension", "declination", "polarization_angle",
+        "source_frame_mass_1", "source_frame_mass_2",
+    ]
     function write_csv(columns)
         path = tempname() * ".csv"
         open(path, "w") do io

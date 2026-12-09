@@ -7,9 +7,12 @@ _isbad_log_weight(value) = isnan(value) || value == Inf
 
 function _check_log_weights(log_weights::AbstractVector{<:Real})
     for (index, value) in pairs(log_weights)
-        (isnan(value) || value == Inf) && throw(ArgumentError(
-            "log importance weight $index is $value; the target density must return " *
-            "finite values or -Inf"))
+        (isnan(value) || value == Inf) && throw(
+            ArgumentError(
+                "log importance weight $index is $value; the target density must return " *
+                    "finite values or -Inf"
+            )
+        )
     end
     return log_weights
 end
@@ -53,7 +56,7 @@ struct ReferenceCatalog{S <: NamedTuple}
             proposal_log_prob::Vector{Float64},
             reference_redshift::Float64,
             reference_distance::Float64
-    ) where {S <: NamedTuple}
+        ) where {S <: NamedTuple}
         length(frequencies) >= 2 ||
             throw(ArgumentError("reference frequencies must contain at least two points"))
         all(isfinite, frequencies) && all(>(0), frequencies) ||
@@ -77,8 +80,10 @@ struct ReferenceCatalog{S <: NamedTuple}
             throw(ArgumentError("reference_redshift must be finite and non-negative"))
         isfinite(reference_distance) && reference_distance > 0 ||
             throw(ArgumentError("reference_distance must be finite and positive"))
-        return new{S}(frequencies, intensity, intrinsic, proposal_log_prob,
-            reference_redshift, reference_distance)
+        return new{S}(
+            frequencies, intensity, intrinsic, proposal_log_prob,
+            reference_redshift, reference_distance
+        )
     end
 end
 
@@ -89,7 +94,7 @@ function ReferenceCatalog(;
         proposal_log_prob,
         reference_redshift::Real,
         reference_distance::Real
-)
+    )
     frequencies = Float64.(collect(frequencies))
     intensity = Matrix{Float64}(intensity)
     proposal_log_prob = Float64.(collect(proposal_log_prob))
@@ -117,13 +122,13 @@ function ReferenceCatalog(
         cosmology::AbstractCosmology,
         Ξ₀::Real = 1.0,
         Ξₙ::Real = 0.0
-)
+    )
     isempty(samples) && throw(ArgumentError("samples must contain at least one column"))
     nsource = length(first(samples))
     all(column -> length(column) == nsource, samples) ||
         throw(DimensionMismatch("all sample columns must have the same length"))
     distance = luminosity_distance(cosmology, reference_redshift) *
-               _distance_ratio(reference_redshift, Ξ₀, Ξₙ)
+        _distance_ratio(reference_redshift, Ξ₀, Ξₙ)
     sources = map(1:nsource) do index
         source = NamedTuple{keys(samples)}(ntuple(k -> samples[k][index], length(samples)))
         return merge(source, (; luminosity_distance = distance, theta_jn = 0.0))
@@ -160,12 +165,14 @@ function phinney_kernel(
         distance_ratio::AbstractVector{<:Real},
         cosmology::AbstractCosmology,
         reference_distance::Real
-)
+    )
     prefactor = 1.0e-9 / JULIAN_YEAR_SEC * 4π * hubble_distance(cosmology) *
-                reference_distance^2
-    return [prefactor * merger_rate[i] / (
-                (1 + redshift[i])^3 * E(cosmology, redshift[i]) * distance_ratio[i]^2
-            ) for i in eachindex(redshift)]
+        reference_distance^2
+    return [
+        prefactor * merger_rate[i] / (
+            (1 + redshift[i])^3 * E(cosmology, redshift[i]) * distance_ratio[i]^2
+        ) for i in eachindex(redshift)
+    ]
 end
 
 function _scale_factor_quadrature(minimum_redshift, maximum_redshift, n_nodes)
@@ -253,32 +260,48 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
             amplitude, redshift, redshift_weights, reference_distance, merger_rate,
             reweighting, cached_mean,
             cached_gram
-    ) where {C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
+        ) where {C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
         nsource = size(intensity, 2)
         nfreq, nnode = size(interp_index)
-        length(proposal_log_prob) == nsource || throw(DimensionMismatch(
-            "proposal_log_prob has $(length(proposal_log_prob)) entries for $nsource catalog draws"))
-        size(interp_fraction) == (nfreq, nnode) || throw(DimensionMismatch(
-            "interp_fraction must have the size of interp_index $((nfreq, nnode))"))
+        length(proposal_log_prob) == nsource || throw(
+            DimensionMismatch(
+                "proposal_log_prob has $(length(proposal_log_prob)) entries for $nsource catalog draws"
+            )
+        )
+        size(interp_fraction) == (nfreq, nnode) || throw(
+            DimensionMismatch(
+                "interp_fraction must have the size of interp_index $((nfreq, nnode))"
+            )
+        )
         length(amplitude) == length(redshift) == length(redshift_weights) == nnode ||
-            throw(DimensionMismatch(
-                "amplitude, redshift and redshift_weights must each have $nnode nodes"))
+            throw(
+            DimensionMismatch(
+                "amplitude, redshift and redshift_weights must each have $nnode nodes"
+            )
+        )
         reference_distance > 0 ||
             throw(ArgumentError("reference_distance must be positive"))
-        W <: Union{Nothing, Reweighting} || throw(ArgumentError(
-            "reweighting must be nothing or a Reweighting"))
+        W <: Union{Nothing, Reweighting} || throw(
+            ArgumentError(
+                "reweighting must be nothing or a Reweighting"
+            )
+        )
         # Uniform weights are the one case where the contraction is Λ-independent.
         if W === Nothing
             M === Vector{Float64} && length(cached_mean) == size(intensity, 1) ||
                 throw(ArgumentError("an unweighted model needs a cached mean intensity"))
         else
-            (M === Nothing && G === Nothing) || throw(ArgumentError(
-                "a reweighted model cannot cache the contraction"))
+            (M === Nothing && G === Nothing) || throw(
+                ArgumentError(
+                    "a reweighted model cannot cache the contraction"
+                )
+            )
         end
         return new{C, S, R, W, M, G}(
             intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
             amplitude, redshift, redshift_weights, reference_distance, merger_rate,
-            reweighting, cached_mean, cached_gram)
+            reweighting, cached_mean, cached_gram
+        )
     end
 end
 
@@ -296,29 +319,45 @@ function CatalogModel(
         reweighting::Union{Nothing, Reweighting} = nothing,
         cache_second_moment::Bool = false,
         cosmology_type::Type{C} = FlatLCDM
-) where {C <: AbstractCosmology}
+    ) where {C <: AbstractCosmology}
     cache_second_moment && reweighting !== nothing &&
-        throw(ArgumentError(
-            "cache_second_moment needs reweighting = nothing: reweighted Gram matrices depend on Λ"))
-    minimum_redshift >= catalog.reference_redshift || throw(ArgumentError(
-        "the window's lower edge is below the catalog reference redshift"))
+        throw(
+        ArgumentError(
+            "cache_second_moment needs reweighting = nothing: reweighted Gram matrices depend on Λ"
+        )
+    )
+    minimum_redshift >= catalog.reference_redshift || throw(
+        ArgumentError(
+            "the window's lower edge is below the catalog reference redshift"
+        )
+    )
     observed = Float64.(collect(frequencies))
     !isempty(observed) && all(>(0), observed) ||
         throw(ArgumentError("observed frequencies must be non-empty and positive"))
-    minimum(observed) >= catalog.frequencies[1] || throw(ArgumentError(
-        "observed frequencies must be >= catalog minimum frequency $(catalog.frequencies[1])"))
-    maximum(observed) <= catalog.frequencies[end] || throw(ArgumentError(
-        "observed frequencies must be <= catalog maximum frequency $(catalog.frequencies[end])"))
+    minimum(observed) >= catalog.frequencies[1] || throw(
+        ArgumentError(
+            "observed frequencies must be >= catalog minimum frequency $(catalog.frequencies[1])"
+        )
+    )
+    maximum(observed) <= catalog.frequencies[end] || throw(
+        ArgumentError(
+            "observed frequencies must be <= catalog maximum frequency $(catalog.frequencies[end])"
+        )
+    )
     redshift, weights = _scale_factor_quadrature(
-        minimum_redshift, maximum_redshift, num_redshift_nodes)
+        minimum_redshift, maximum_redshift, num_redshift_nodes
+    )
     scale = @. (1 + redshift) / (1 + catalog.reference_redshift)
     query = log.(observed) .+ log.(scale)'
     log_ref = log.(catalog.frequencies)
     interp_index, interp_fraction = _precompute_log_interp(query, log_ref)
     cached_mean, cached_gram = _uniform_caches(
-        reweighting, catalog.intensity, cache_second_moment)
-    return CatalogModel{C, typeof(catalog.intrinsic), typeof(merger_rate),
-        typeof(reweighting), typeof(cached_mean), typeof(cached_gram)}(
+        reweighting, catalog.intensity, cache_second_moment
+    )
+    return CatalogModel{
+        C, typeof(catalog.intrinsic), typeof(merger_rate),
+        typeof(reweighting), typeof(cached_mean), typeof(cached_gram),
+    }(
         catalog.intensity,
         catalog.intrinsic,
         catalog.proposal_log_prob,
@@ -355,11 +394,15 @@ function _log_weights(model::CatalogModel, Λ::NamedTuple; strict::Bool = true)
 end
 _log_weights(::Nothing, ::CatalogModel, ::NamedTuple, ::Bool) = nothing
 function _log_weights(
-        reweighting::Reweighting, model::CatalogModel, Λ::NamedTuple, strict::Bool)
+        reweighting::Reweighting, model::CatalogModel, Λ::NamedTuple, strict::Bool
+    )
     target = reweighting.log_prob(model.intrinsic, Λ)
-    length(target) == length(model.proposal_log_prob) || throw(DimensionMismatch(
-        "log_prob returned $(length(target)) values for " *
-        "$(length(model.proposal_log_prob)) draws"))
+    length(target) == length(model.proposal_log_prob) || throw(
+        DimensionMismatch(
+            "log_prob returned $(length(target)) values for " *
+                "$(length(model.proposal_log_prob)) draws"
+        )
+    )
     log_w = target .- model.proposal_log_prob
     return strict ? _check_log_weights(log_w) : log_w
 end
@@ -380,16 +423,17 @@ function _phinney_kernel_weights(
         cosmo::AbstractCosmology,
         rate::AbstractVector{<:Real},
         ratio::AbstractVector{<:Real}
-)
+    )
     return model.redshift_weights .* phinney_kernel(
-        model.redshift, rate, ratio, cosmo, model.reference_distance)
+        model.redshift, rate, ratio, cosmo, model.reference_distance
+    )
 end
 
 function _total_merger_rate(
         model::CatalogModel,
         cosmo::AbstractCosmology,
         rate::AbstractVector{<:Real}
-)
+    )
     volume = [4π * comoving_volume_element(cosmo, z) for z in model.redshift]
     differential = @. 1.0e-9 * rate * volume / ((1 + model.redshift) * JULIAN_YEAR_SEC)
     return sum(model.redshift_weights .* differential)
@@ -397,7 +441,7 @@ end
 
 _mean_intensity(model::CatalogModel, ::Nothing) = model.cached_mean
 function _mean_intensity(model::CatalogModel, weights)
-    _contract_intensity(model.intensity, weights)
+    return _contract_intensity(model.intensity, weights)
 end
 
 # Gram matrix `A diag(w) Aᵀ`; precomputed for uniform weights when requested.
@@ -433,7 +477,7 @@ function _second_moment_from_weights(
         kernel::AbstractVector{<:Real},
         ratio::AbstractVector{<:Real},
         weights
-)
+    )
     gram = _gram(model, weights)
     nfreq, nnode = size(model.interp_index)
     gw_distance = ratio .* [luminosity_distance(cosmo, z) for z in model.redshift]
@@ -456,7 +500,7 @@ function _second_moment_from_weights(
                 w1_0 = 1 - f1
                 w1_1 = f1
                 val = w1_0 * (w2_0 * gram[i, j] + w2_1 * gram[i, j + 1]) +
-                      w1_1 * (w2_0 * gram[i + 1, j] + w2_1 * gram[i + 1, j + 1])
+                    w1_1 * (w2_0 * gram[i + 1, j] + w2_1 * gram[i + 1, j + 1])
                 contrib = coeff * val
                 moment[b1, b2] += contrib
                 if b1 != b2
@@ -471,9 +515,12 @@ end
 function _kernel_state(model::CatalogModel, Λ::NamedTuple)
     cosmo = _cosmology(model, Λ)
     rate = model.merger_rate(model.redshift, Λ)
-    length(rate) == length(model.redshift) || throw(DimensionMismatch(
-        "merger_rate returned $(length(rate)) values for $(length(model.redshift)) " *
-        "redshift nodes"))
+    length(rate) == length(model.redshift) || throw(
+        DimensionMismatch(
+            "merger_rate returned $(length(rate)) values for $(length(model.redshift)) " *
+                "redshift nodes"
+        )
+    )
     ratio = propagation_distance_ratio(model.redshift, Λ)
     return cosmo, rate, ratio, _phinney_kernel_weights(model, cosmo, rate, ratio)
 end
@@ -490,7 +537,7 @@ function _catalog_forward(
         Λ::NamedTuple;
         need_second_moment::Val = Val(false),
         strict::Bool = true
-)
+    )
     cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
     log_w = _log_weights(model, Λ; strict)
     weights = _draw_weights(log_w)
@@ -499,12 +546,13 @@ function _catalog_forward(
     total_rate = _total_merger_rate(model, cosmo, rate)
     ess = _relative_ess(log_w; strict)
     second_moment = _maybe_second_moment(
-        need_second_moment, model, cosmo, kernel, ratio, weights)
+        need_second_moment, model, cosmo, kernel, ratio, weights
+    )
     return (;
         spectral_density = spec,
         total_merger_rate = total_rate,
         importance_relative_ess = ess,
-        intensity_second_moment = second_moment
+        intensity_second_moment = second_moment,
     )
 end
 

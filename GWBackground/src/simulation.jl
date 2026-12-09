@@ -17,7 +17,7 @@ struct BackgroundDraw
             frequencies::Vector{Float64},
             pair_spectral_density::Matrix{Float64},
             segment_counts::Vector{Int}
-    )
+        )
         size(pair_spectral_density, 2) == length(frequencies) ||
             throw(DimensionMismatch("pair_spectral_density columns must match frequencies"))
         return new(frequencies, pair_spectral_density, segment_counts)
@@ -26,9 +26,12 @@ end
 
 function _event_sky(source::NamedTuple)
     for key in (:right_ascension, :declination, :polarization_angle)
-        haskey(source, key) || throw(ArgumentError(
-            "source is missing the `$key` column; sky position and polarization angle " *
-            "are required (a default would silently collapse the sky distribution)"))
+        haskey(source, key) || throw(
+            ArgumentError(
+                "source is missing the `$key` column; sky position and polarization angle " *
+                    "are required (a default would silently collapse the sky distribution)"
+            )
+        )
     end
     return (source.right_ascension, source.declination, source.polarization_angle)
 end
@@ -46,7 +49,7 @@ function project_background(
         detectors,
         frequencies::AbstractRange{<:Real};
         observation_time::Real
-)
+    )
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
     duration = year_to_second(observation_time)
     network = Network(detectors)
@@ -79,15 +82,16 @@ function project_background(
         right_ascension, declination, polarization_angle = _event_sky(source)
         for d in 1:ndet
             plus_factor,
-            cross_factor = antenna_pattern(
+                cross_factor = antenna_pattern(
                 tensors[d], 0.0;
                 right_ascension, declination, polarization_angle
             )
             delay = time_delay_from_geocenter(
-                locations[d], 0.0; right_ascension, declination)
+                locations[d], 0.0; right_ascension, declination
+            )
             @inbounds for f in 1:nfreq
                 strain[f, d] = (plus_factor * plus[f] + cross_factor * cross[f]) *
-                               cis(-2π * freq_vec[f] * delay)
+                    cis(-2π * freq_vec[f] * delay)
             end
         end
         for (p, (ia, ib)) in enumerate(pair_indices)
@@ -120,7 +124,7 @@ function simulate_background(
         num_segments::Integer = 1,
         expected_count::Real = 1.0,
         simulate_detector_noise::Bool = false
-)
+    )
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
     num_segments > 0 || throw(ArgumentError("num_segments must be positive"))
     expected_count >= 0 || throw(ArgumentError("expected_count must be nonnegative"))
@@ -156,9 +160,10 @@ function simulate_background(
         detectors,
         frequencies::AbstractVector{<:Real};
         kwargs...
-)
+    )
     return simulate_background(
-        Random.default_rng(), strain_spectral_density, detectors, frequencies; kwargs...)
+        Random.default_rng(), strain_spectral_density, detectors, frequencies; kwargs...
+    )
 end
 
 """
@@ -183,8 +188,11 @@ function read_background(path::AbstractString)
         haskey(attrs(file), "format_version") ||
             throw(ArgumentError("$path is missing the format_version attribute"))
         version = attrs(file)["format_version"]
-        version == BACKGROUND_FORMAT_VERSION || throw(ArgumentError(
-            "background format_version $(version) is not $(BACKGROUND_FORMAT_VERSION)"))
+        version == BACKGROUND_FORMAT_VERSION || throw(
+            ArgumentError(
+                "background format_version $(version) is not $(BACKGROUND_FORMAT_VERSION)"
+            )
+        )
         for key in ("frequencies", "pair_spectral_density", "segment_counts")
             haskey(file, key) ||
                 throw(ArgumentError("$path is missing dataset $(repr(key))"))

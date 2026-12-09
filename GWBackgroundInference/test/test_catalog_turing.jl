@@ -1,19 +1,19 @@
 using Distributions: Uniform, logpdf
 using GWBackground:
-                    CatalogModel,
-                    DenseGaussianLikelihood,
-                    Detector,
-                    DiagonalGaussianLikelihood,
-                    FlatLCDM,
-                    InspiralBackground,
-                    ReferenceCatalog,
-                    SkySample,
-                    importance_relative_ess,
-                    log_likelihood,
-                    luminosity_distance,
-                    mean_cross_power,
-                    spectral_density,
-                    total_merger_rate
+    CatalogModel,
+    DenseGaussianLikelihood,
+    Detector,
+    DiagonalGaussianLikelihood,
+    FlatLCDM,
+    InspiralBackground,
+    ReferenceCatalog,
+    SkySample,
+    importance_relative_ess,
+    log_likelihood,
+    luminosity_distance,
+    mean_cross_power,
+    spectral_density,
+    total_merger_rate
 using GWBackgroundInference: gwbackground_turing_model
 using Test
 using Turing
@@ -58,17 +58,19 @@ function _diagonal_setup()
     catalog = _catalog()
     signal = let
         provisional = DiagonalGaussianLikelihood(
-            catalog, _DETECTORS, _BAND, zeros(1, length(_BAND)); observation_time = 1.0)
+            catalog, _DETECTORS, _BAND, zeros(1, length(_BAND)); observation_time = 1.0
+        )
         mean_cross_power(provisional, _Λ)
     end
     likelihood = DiagonalGaussianLikelihood(
-        catalog, _DETECTORS, _BAND, signal; observation_time = 1.0)
+        catalog, _DETECTORS, _BAND, signal; observation_time = 1.0
+    )
     return catalog, signal, likelihood
 end
 
 const _PRIOR_DENSITY = logpdf(Uniform(40.0, 100.0), _Λ.H0) +
-                       logpdf(Uniform(0.1, 0.5), _Λ.Ωm) +
-                       logpdf(Uniform(10.0, 80.0), _Λ.R₀)
+    logpdf(Uniform(0.1, 0.5), _Λ.Ωm) +
+    logpdf(Uniform(10.0, 80.0), _Λ.R₀)
 
 @testset "catalog spectrum scales in R₀ and 1/H0" begin
     catalog = _catalog()
@@ -91,13 +93,15 @@ end
     catalog, signal, _ = _diagonal_setup()
     sky = SkySample([0.2, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], fill(0.25, 4))
     dense = DenseGaussianLikelihood(
-        catalog, _DETECTORS, _BAND, signal, sky; observation_time = 1.0)
+        catalog, _DETECTORS, _BAND, signal, sky; observation_time = 1.0
+    )
     @test Turing.logjoint(gwbackground_turing_model(dense, _full_prior()), _Λ) ≈
-          _PRIOR_DENSITY + log_likelihood(dense, _Λ)
+        _PRIOR_DENSITY + log_likelihood(dense, _Λ)
     dense_turing = gwbackground_turing_model(dense, _full_prior()) | (; R₀ = _Λ.R₀)
     chain = sample(
         dense_turing, Turing.NUTS(2, 0.8), 2;
-        progress = false, initial_params = InitFromParams((; H0 = _Λ.H0, Ωm = _Λ.Ωm)))
+        progress = false, initial_params = InitFromParams((; H0 = _Λ.H0, Ωm = _Λ.Ωm))
+    )
     @test size(chain, 1) == 2
 end
 
@@ -113,7 +117,8 @@ end
         redshift_quadrature_order = 8
     )
     inspiral_lik = DiagonalGaussianLikelihood(
-        inspiral, _DETECTORS, _BAND, signal; observation_time = 1.0)
+        inspiral, _DETECTORS, _BAND, signal; observation_time = 1.0
+    )
     @test Turing.logjoint(gwbackground_turing_model(inspiral_lik, _full_prior()), _Λ) ≈
-          _PRIOR_DENSITY + log_likelihood(inspiral_lik, _Λ)
+        _PRIOR_DENSITY + log_likelihood(inspiral_lik, _Λ)
 end

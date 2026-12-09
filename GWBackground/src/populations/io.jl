@@ -4,7 +4,7 @@
 const _SKY_COLUMNS = ("right_ascension", "declination", "polarization_angle")
 const _MASS_COLUMNS = (
     ("detector_frame_mass_1", "detector_frame_mass_2"),
-    ("source_frame_mass_1", "source_frame_mass_2")
+    ("source_frame_mass_1", "source_frame_mass_2"),
 )
 
 function _as_catalogue(columns::Dict{String, Vector{Float64}}, source::AbstractString)
@@ -65,14 +65,19 @@ function read_population_file(path::AbstractString; root::AbstractString = "sour
     else
         throw(ArgumentError("unsupported catalogue format for $path: supports .csv, .h5, .hdf5"))
     end
-    missing_columns = [name
-                       for name in ("distance", _SKY_COLUMNS...)
-                       if !haskey(catalogue, name)]
+    missing_columns = [
+        name
+            for name in ("distance", _SKY_COLUMNS...)
+            if !haskey(catalogue, name)
+    ]
     isempty(missing_columns) ||
         throw(ArgumentError("$path is missing the columns $missing_columns"))
     any(all(haskey(catalogue, name) for name in pair) for pair in _MASS_COLUMNS) ||
-        throw(ArgumentError(
-            "$path needs detector_frame_mass_1/2 or source_frame_mass_1/2 columns"))
+        throw(
+        ArgumentError(
+            "$path needs detector_frame_mass_1/2 or source_frame_mass_1/2 columns"
+        )
+    )
     catalogue["luminosity_distance"] = pop!(catalogue, "distance")
     sorted_keys = sort!(collect(keys(catalogue)))
     names = Tuple(Symbol.(sorted_keys))

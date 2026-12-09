@@ -33,7 +33,7 @@ function Detector(
         data::AbstractDict,
         psd::PowerSpectralDensity;
         name::Union{Nothing, String} = nothing
-)
+    )
     n = something(name, get(data, "name", nothing))
     n === nothing && throw(ArgumentError("detector entry must include a name"))
     return Detector(
@@ -63,7 +63,7 @@ function Detector(
         data_dir::AbstractString = default_detector_data_dir(),
         toml_name::AbstractString = "detectors.toml",
         noise_subdir::AbstractString = "noise_curves"
-)
+    )
     path = joinpath(data_dir, toml_name)
     isfile(path) || throw(ArgumentError("detector table not found: $(repr(path))"))
     table = TOML.parsefile(path)

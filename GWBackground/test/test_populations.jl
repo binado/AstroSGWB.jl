@@ -15,7 +15,7 @@ using Random
     gaussian = OrderedGaussianMassPair(; mass_mean = 1.4, mass_sigma = 0.1)
     component = Normal(1.4, 0.1)
     @test logpdf(gaussian, (1.5, 1.3)) ≈
-          log(2) + logpdf(component, 1.5) + logpdf(component, 1.3)
+        log(2) + logpdf(component, 1.5) + logpdf(component, 1.3)
     @test logpdf(gaussian, (1.3, 1.5)) == -Inf
 
     spin = UniformAlignedSpin()
@@ -67,10 +67,12 @@ end
     # A requested mass site needs both mass columns.
     @test_throws ArgumentError logpdf(
         pop, Base.structdiff(samples, (; source_frame_mass_2 = nothing));
-        sites = (:source_frame_mass_1,))
+        sites = (:source_frame_mass_1,)
+    )
     # Requested columns of different lengths are an error, not a silent truncation.
     @test_throws DimensionMismatch logpdf(
-        pop, merge(samples, (; spin_1z = samples.spin_1z[1:3])))
+        pop, merge(samples, (; spin_1z = samples.spin_1z[1:3]))
+    )
     # Unrequested columns may be absent or ragged.
     only_spin = logpdf(pop, (; spin_1z = samples.spin_1z); sites = (:spin_1z,))
     @test length(only_spin) == 6 && all(isfinite, only_spin)

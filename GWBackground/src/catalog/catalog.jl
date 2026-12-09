@@ -27,27 +27,43 @@ struct SGWBCatalog{S <: NamedTuple}
     samples::S
     approximant::String
 
-    function SGWBCatalog{S}(frequencies, polarization_power, samples::S,
-            approximant) where {S <: NamedTuple}
-        size(polarization_power, 1) == length(frequencies) || throw(DimensionMismatch(
-            "polarization_power has $(size(polarization_power, 1)) rows for " *
-            "$(length(frequencies)) frequencies"))
+    function SGWBCatalog{S}(
+            frequencies, polarization_power, samples::S,
+            approximant
+        ) where {S <: NamedTuple}
+        size(polarization_power, 1) == length(frequencies) || throw(
+            DimensionMismatch(
+                "polarization_power has $(size(polarization_power, 1)) rows for " *
+                    "$(length(frequencies)) frequencies"
+            )
+        )
         all(isfinite, frequencies) && all(>=(0), frequencies) &&
-            issorted(frequencies; lt = <=) || throw(ArgumentError(
-            "frequencies must be finite, non-negative and strictly increasing"))
-        all(isfinite, polarization_power) || throw(ArgumentError(
-            "polarization_power contains non-finite entries"))
+            issorted(frequencies; lt = <=) || throw(
+            ArgumentError(
+                "frequencies must be finite, non-negative and strictly increasing"
+            )
+        )
+        all(isfinite, polarization_power) || throw(
+            ArgumentError(
+                "polarization_power contains non-finite entries"
+            )
+        )
         for (name, column) in pairs(samples)
-            length(column) == size(polarization_power, 2) || throw(DimensionMismatch(
-                "sample column $name has $(length(column)) entries for " *
-                "$(size(polarization_power, 2)) waveforms"))
+            length(column) == size(polarization_power, 2) || throw(
+                DimensionMismatch(
+                    "sample column $name has $(length(column)) entries for " *
+                        "$(size(polarization_power, 2)) waveforms"
+                )
+            )
         end
         return new{S}(frequencies, polarization_power, samples, approximant)
     end
 end
 
-function SGWBCatalog(frequencies, polarization_power, samples::S,
-        approximant) where {S <: NamedTuple}
+function SGWBCatalog(
+        frequencies, polarization_power, samples::S,
+        approximant
+    ) where {S <: NamedTuple}
     return SGWBCatalog{S}(frequencies, polarization_power, samples, approximant)
 end
 
@@ -73,11 +89,14 @@ Pass `average_mode` explicitly to [`spectral_density`](@ref),
 """
 function average_mode(catalog::SGWBCatalog)
     if !haskey(catalog.samples, :inclination)
-        @warn "catalog has no `inclination` column; assuming face-on waveforms (AnalyticInclination)" maxlog=1
+        @warn "catalog has no `inclination` column; assuming face-on waveforms (AnalyticInclination)" maxlog = 1
         return AnalyticInclination()
     end
-    all(isfinite, catalog.samples.inclination) || throw(ArgumentError(
-        "catalog inclination column contains non-finite entries"))
+    all(isfinite, catalog.samples.inclination) || throw(
+        ArgumentError(
+            "catalog inclination column contains non-finite entries"
+        )
+    )
     return all(iszero, catalog.samples.inclination) ? AnalyticInclination() :
-           CatalogInclination()
+        CatalogInclination()
 end

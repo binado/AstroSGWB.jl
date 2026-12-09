@@ -16,7 +16,7 @@ function _source(; distance = 100.0, lambda_1 = 0.0, lambda_2 = 0.0, theta_jn = 
         tilt_1 = 0.0,
         tilt_2 = 0.0,
         lambda_1,
-        lambda_2
+        lambda_2,
     )
 end
 
@@ -32,7 +32,8 @@ end
         positive = near[:, 1] .> 0
         @test far[positive, 1] ≈ near[positive, 1] ./ 4 rtol = 1.0e-8
         @test_throws ArgumentError polarization_power(
-            _FREQUENCIES, (_source(; lambda_1 = 400.0),), generator)
+            _FREQUENCIES, (_source(; lambda_1 = 400.0),), generator
+        )
     end
 end
 

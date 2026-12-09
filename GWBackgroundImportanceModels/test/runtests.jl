@@ -26,7 +26,7 @@ const FIDUCIALS = (
     γ = 2.7,
     κ = 3.0,
     zpeak = 2.5,
-    R₀ = 161.0
+    R₀ = 161.0,
 )
 
 const TARGET = (
@@ -37,16 +37,18 @@ const TARGET = (
     γ = 2.9,
     κ = 3.1,
     zpeak = 2.2,
-    R₀ = 161.0
+    R₀ = 161.0,
 )
 
 const SAMPLES = (
     redshift = [0.1, 0.2],
-    luminosity_distance = [430.0, 880.0]
+    luminosity_distance = [430.0, 880.0],
 )
 
-function prepared(samples = SAMPLES; C = FlatLCDM, P = ModifiedPropagation,
-        fiducials = FIDUCIALS, z_grid = DEFAULT_Z_GRID)
+function prepared(
+        samples = SAMPLES; C = FlatLCDM, P = ModifiedPropagation,
+        fiducials = FIDUCIALS, z_grid = DEFAULT_Z_GRID
+    )
     return prepare_bns_madau_dickinson_model(samples, fiducials, C, P; z_grid)
 end
 
@@ -83,19 +85,25 @@ end
     @test size(log_weights) == size(SAMPLES.redshift)
     @test all(isfinite, log_weights)
 
-    @test_throws DimensionMismatch model(TARGET, (
-        redshift = [0.1], luminosity_distance = [430.0]))
+    @test_throws DimensionMismatch model(
+        TARGET, (
+            redshift = [0.1], luminosity_distance = [430.0],
+        )
+    )
     # Decision B: the interpolator clamps, but a proposal sample off the integration grid
     # is a setup error and must be loud at prepare time.
-    @test_throws ArgumentError prepared((
-        redshift = [0.1, 25.0], luminosity_distance = [430.0, 880.0]))
+    @test_throws ArgumentError prepared(
+        (
+            redshift = [0.1, 25.0], luminosity_distance = [430.0, 880.0],
+        )
+    )
     # A one-node grid is *valid* under the relaxed (astrogwb) grid contract — this
     # throws because the samples fall outside [z_min, z_max].
     @test_throws ArgumentError prepared(; z_grid = [0.0])
     # Grid-contract violations surface from `distance_and_volume_grid` itself:
     # descending and negative grids.
     @test_throws ArgumentError prepared(; z_grid = [0.0, 1.0, 0.5])
-    @test_throws ArgumentError prepared(; z_grid = [-1e-3, 1.0])
+    @test_throws ArgumentError prepared(; z_grid = [-1.0e-3, 1.0])
 end
 
 @testset "prepare and hot path share one kernel" begin
@@ -104,20 +112,23 @@ end
     # Λ == fiducials the target density is bit-identical to the cached proposal density.
     # If these ever diverge, every posterior silently acquires a per-sample offset.
     @test GWBackgroundImportanceModels._bns_grid_terms(
-        FlatLCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift).log_p ==
-          model.proposal_log_pdf
+        FlatLCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift
+    ).log_p ==
+        model.proposal_log_pdf
 
     # The full weight expression vanishes when `d_L_fid` is built through the *same* grid
     # path the hot path uses, so nothing is left but exact cancellation.
     z = SAMPLES.redshift
     d_l_grid = LinearInterpolation(
-        distance_and_volume_grid(cosmology(FlatLCDM, FIDUCIALS),
-            model.z_grid).luminosity_distance,
+        distance_and_volume_grid(
+            cosmology(FlatLCDM, FIDUCIALS),
+            model.z_grid
+        ).luminosity_distance,
         model.z_grid
     )(z)
     grid_samples = (redshift = z, luminosity_distance = d_l_grid)
     _, w = model(FIDUCIALS, grid_samples)
-    @test maximum(abs, w) < 1e-14
+    @test maximum(abs, w) < 1.0e-14
 end
 
 @testset "DEFAULT_Z_GRID starts at zero" begin
@@ -136,10 +147,10 @@ end
     expected = map(points) do z
         i = clamp(searchsortedlast(grid, z), 1, length(grid) - 1)
         values[i] + (values[i + 1] - values[i]) * (z - grid[i]) /
-                    (grid[i + 1] - grid[i])
+            (grid[i + 1] - grid[i])
     end
     actual = GWBackgroundImportanceModels._linear_interpolate(values, grid, points)
-    @test actual ≈ expected rtol = 1e-15
+    @test actual ≈ expected rtol = 1.0e-15
 
     empty = GWBackgroundImportanceModels._linear_interpolate(values, grid, Float64[])
     @test isempty(empty)
@@ -165,11 +176,13 @@ end
     # corrected polarization_power + Ξ_fid weights == uncorrected polarization_power + no-Ξ_fid weights.
     corrected = apply_gw_distance_correction(polarization_power, z, prop_fid)
     @test corrected ≉ polarization_power                                   # anti-vacuity guard
-    @test corrected * exp.(w_mod) ≈ polarization_power * exp.(w_gr) rtol = 1e-13
+    @test corrected * exp.(w_mod) ≈ polarization_power * exp.(w_gr) rtol = 1.0e-13
 
     @test apply_gw_distance_correction!(polarization_power, z, GR()) === polarization_power
-    @test apply_gw_distance_correction(polarization_power, z,
-        propagation(ModifiedPropagation, fid_gr)) ≈ polarization_power
+    @test apply_gw_distance_correction(
+        polarization_power, z,
+        propagation(ModifiedPropagation, fid_gr)
+    ) ≈ polarization_power
 end
 
 @testset "ForwardDiff empty and one-sample evaluations" begin
@@ -181,7 +194,7 @@ end
     empty_model = prepared(empty_samples)
     one_model = prepared(one_sample)
     empty_rate,
-    empty_weights = empty_model(Λ_dual, empty_samples)
+        empty_weights = empty_model(Λ_dual, empty_samples)
     one_rate, one_weights = one_model(Λ_dual, one_sample)
 
     @test isfinite(empty_rate)
@@ -230,61 +243,73 @@ end
         γ = Uniform(0.5, 10.0),
         κ = Uniform(0.05, 10.0),
         zpeak = Uniform(0.05, 10.0),
-        R₀ = Uniform(10.0, 1000.0)
+        R₀ = Uniform(10.0, 1000.0),
     )
     # The prior declares every hyperparameter the model reads. `R₀` is pinned by
     # conditioning rather than sampled -- the production default; dropping the
     # conditioning samples it, with no change anywhere else. `observed` is synthesized
     # at the fiducials since there is no external spectrum to fit.
     observed = forward_model(
-        model, polarization_power, SAMPLES, FIDUCIALS).spectral_density
+        model, polarization_power, SAMPLES, FIDUCIALS
+    ).spectral_density
     unconditioned = gwbackground_importance_turing_model(
         model, polarization_power, SAMPLES, bns_hyperprior(prior), observed, frequencies,
-        eff_psd, observation_time, AnalyticInclination())
+        eff_psd, observation_time, AnalyticInclination()
+    )
     turing_model = unconditioned | (; R₀ = FIDUCIALS.R₀)
 
-    Λ_sampled = Base.structdiff(FIDUCIALS, (; R₀ = nothing,))
+    Λ_sampled = Base.structdiff(FIDUCIALS, (; R₀ = nothing))
     @test Set(Symbol.(keys(Turing.DynamicPPL.VarInfo(turing_model)))) ==
-          Set(keys(Λ_sampled))
+        Set(keys(Λ_sampled))
     @test isfinite(Turing.logjoint(turing_model, Λ_sampled))
 
     # And the opt-in: the unconditioned model samples every name in the prior.
     @test isfinite(Turing.logjoint(unconditioned, FIDUCIALS))
     @test Set(Symbol.(keys(Turing.DynamicPPL.VarInfo(unconditioned)))) ==
-          Set(keys(FIDUCIALS))
+        Set(keys(FIDUCIALS))
 end
 
 @testset "BNS importance path: forward_model is multiplicative in R₀" begin
     model = prepared()
     polarization_power = Float64[1.0 1.5; 2.0 2.5]
     for mode in (AnalyticInclination(), CatalogInclination())
-        base = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
-            average_mode = mode).spectral_density
-        doubled = forward_model(model, polarization_power, SAMPLES,
-            merge(FIDUCIALS, (; R₀ = 2 * FIDUCIALS.R₀)); average_mode = mode).spectral_density
+        base = forward_model(
+            model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode
+        ).spectral_density
+        doubled = forward_model(
+            model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; R₀ = 2 * FIDUCIALS.R₀)); average_mode = mode
+        ).spectral_density
         @test all(isfinite, base)
         @test all(>(0), base)
-        @test doubled ≈ 2 .* base rtol = 1e-12
+        @test doubled ≈ 2 .* base rtol = 1.0e-12
     end
     # The two inclination conventions differ by the analytic 2/5 factor.
-    analytic = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
-        average_mode = AnalyticInclination()).spectral_density
-    sampled = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
-        average_mode = CatalogInclination()).spectral_density
-    @test analytic ≈ (2 / 5) .* sampled rtol = 1e-12
+    analytic = forward_model(
+        model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = AnalyticInclination()
+    ).spectral_density
+    sampled = forward_model(
+        model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = CatalogInclination()
+    ).spectral_density
+    @test analytic ≈ (2 / 5) .* sampled rtol = 1.0e-12
 end
 
 @testset "BNS importance path: spectrum scales as 1/H0 at fixed Ωm" begin
     model = prepared()
     polarization_power = Float64[1.0 1.5; 2.0 2.5]
     scaled = map((60.0, 67.0, 80.0)) do H0
-        S = forward_model(model, polarization_power, SAMPLES,
-            merge(FIDUCIALS, (; H0)); average_mode = AnalyticInclination()).spectral_density
+        S = forward_model(
+            model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; H0)); average_mode = AnalyticInclination()
+        ).spectral_density
         H0 .* S
     end
     @test all(isfinite, scaled[1]) && all(>(0), scaled[1])
-    @test scaled[2] ≈ scaled[1] rtol = 1e-12
-    @test scaled[3] ≈ scaled[1] rtol = 1e-12
+    @test scaled[2] ≈ scaled[1] rtol = 1.0e-12
+    @test scaled[3] ≈ scaled[1] rtol = 1.0e-12
 end
 
 @testset "BNS importance path: logjoint is prior plus Gaussian log likelihood" begin
@@ -300,32 +325,38 @@ end
         γ = Uniform(0.5, 10.0),
         κ = Uniform(0.05, 10.0),
         zpeak = Uniform(0.05, 10.0),
-        R₀ = Uniform(10.0, 1000.0)
+        R₀ = Uniform(10.0, 1000.0),
     )
     for mode in (AnalyticInclination(), CatalogInclination())
-        signal = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
-            average_mode = mode).spectral_density
+        signal = forward_model(
+            model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode
+        ).spectral_density
         # Scale the noise to the signal. An arbitrary PSD puts the log likelihood where
         # this identity tests floating-point noise instead of the model.
         unit_scale = GWBackground.gaussian_bin_scale(;
-            effective_psd = ones(2), frequencies, observation_time)
+            effective_psd = ones(2), frequencies, observation_time
+        )
         effective_psd = signal ./ unit_scale
         scale = GWBackground.gaussian_bin_scale(;
-            effective_psd, frequencies, observation_time)
-        @test scale ≈ signal rtol = 1e-10
+            effective_psd, frequencies, observation_time
+        )
+        @test scale ≈ signal rtol = 1.0e-10
         observed = signal .+ 0.3 .* scale
         turing_model = gwbackground_importance_turing_model(
             model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
-            frequencies, effective_psd, observation_time, mode)
+            frequencies, effective_psd, observation_time, mode
+        )
         expected = sum(logpdf(prior[k], FIDUCIALS[k]) for k in keys(prior)) +
-                   sum(logpdf.(Normal.(signal, scale), observed))
-        @test Turing.logjoint(turing_model, FIDUCIALS) ≈ expected rtol = 1e-10
+            sum(logpdf.(Normal.(signal, scale), observed))
+        @test Turing.logjoint(turing_model, FIDUCIALS) ≈ expected rtol = 1.0e-10
         # A mismatched convention moves the score: the constant-factor bias is detectable.
         other = mode isa AnalyticInclination ? CatalogInclination() : AnalyticInclination()
         mismatched = gwbackground_importance_turing_model(
             model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
-            frequencies, effective_psd, observation_time, other)
-        @test !isapprox(Turing.logjoint(mismatched, FIDUCIALS), expected; rtol = 1e-6)
+            frequencies, effective_psd, observation_time, other
+        )
+        @test !isapprox(Turing.logjoint(mismatched, FIDUCIALS), expected; rtol = 1.0e-6)
     end
 end
 
@@ -342,37 +373,46 @@ end
         γ = Uniform(0.5, 10.0),
         κ = Uniform(0.05, 10.0),
         zpeak = Uniform(0.05, 10.0),
-        R₀ = Uniform(10.0, 1000.0)
+        R₀ = Uniform(10.0, 1000.0),
     )
     observed = forward_model(
-        model, polarization_power, SAMPLES, FIDUCIALS).spectral_density
+        model, polarization_power, SAMPLES, FIDUCIALS
+    ).spectral_density
     # Scale the noise to the signal so the likelihood term is not numerically zero.
     σ_target = 0.05 * maximum(observed)
     eff_psd = fill(
-        σ_target * sqrt(2 * year_to_second(observation_time) *
-             frequency_bin_width(frequencies)),
-        length(frequencies))
+        σ_target * sqrt(
+            2 * year_to_second(observation_time) *
+                frequency_bin_width(frequencies)
+        ),
+        length(frequencies)
+    )
     unconditioned = gwbackground_importance_turing_model(
         model, polarization_power, SAMPLES, bns_hyperprior(prior), observed, frequencies,
-        eff_psd, observation_time, AnalyticInclination())
+        eff_psd, observation_time, AnalyticInclination()
+    )
     turing_model = unconditioned |
-                   Base.structdiff(FIDUCIALS, (; H0 = FIDUCIALS.H0, Ωm = FIDUCIALS.Ωm))
+        Base.structdiff(FIDUCIALS, (; H0 = FIDUCIALS.H0, Ωm = FIDUCIALS.Ωm))
 
     vi = DynamicPPL.VarInfo(turing_model)
     vi_linked = DynamicPPL.link(vi, turing_model)
     lf = DynamicPPL.LogDensityFunction(
-        turing_model, DynamicPPL.getlogjoint_internal, vi_linked)
+        turing_model, DynamicPPL.getlogjoint_internal, vi_linked
+    )
     z = convert(Vector{Float64}, vi_linked[:])
 
     ℓ_fd,
-    g_fd = LogDensityProblems.logdensity_and_gradient(
-        LogDensityProblemsAD.ADgradient(AutoForwardDiff(), lf), z)
+        g_fd = LogDensityProblems.logdensity_and_gradient(
+        LogDensityProblemsAD.ADgradient(AutoForwardDiff(), lf), z
+    )
     ℓ_ez,
-    g_ez = LogDensityProblems.logdensity_and_gradient(
+        g_ez = LogDensityProblems.logdensity_and_gradient(
         LogDensityProblemsAD.ADgradient(
-            AutoEnzyme(; mode = Enzyme.set_runtime_activity(Enzyme.Reverse)), lf),
-        z)
+            AutoEnzyme(; mode = Enzyme.set_runtime_activity(Enzyme.Reverse)), lf
+        ),
+        z
+    )
 
-    @test ℓ_ez≈ℓ_fd rtol=1.0e-5 atol=1.0e-6
-    @test collect(g_ez)≈collect(g_fd) rtol=1.0e-5 atol=1.0e-6
+    @test ℓ_ez ≈ ℓ_fd rtol = 1.0e-5 atol = 1.0e-6
+    @test collect(g_ez) ≈ collect(g_fd) rtol = 1.0e-5 atol = 1.0e-6
 end

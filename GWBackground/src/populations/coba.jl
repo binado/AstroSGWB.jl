@@ -18,7 +18,7 @@ function COBA(
         mass::GWDistributions.SourceMassPairDistribution;
         maximum_aligned_spin::Real = 0.05,
         maximum_tidal_deformability::Real = 2000.0
-)
+    )
     maximum_aligned_spin > 0 ||
         throw(ArgumentError("maximum_aligned_spin must be positive"))
     maximum_tidal_deformability > 0 ||
@@ -33,7 +33,7 @@ function COBA(
         Λ::NamedTuple;
         maximum_aligned_spin::Real = 0.05,
         maximum_tidal_deformability::Real = 2000.0
-) where {M <: GWDistributions.SourceMassPairDistribution}
+    ) where {M <: GWDistributions.SourceMassPairDistribution}
     return COBA(_mass_law(M, Λ); maximum_aligned_spin, maximum_tidal_deformability)
 end
 
@@ -44,7 +44,7 @@ const COBA_SITES = (
     :spin_2z,
     :lambda_1,
     :lambda_2,
-    :inclination
+    :inclination,
 )
 
 function _mass_law(::Type{OrderedUniformSourceMassPair}, Λ::NamedTuple)
@@ -76,7 +76,7 @@ function Random.rand(rng::AbstractRNG, pop::COBA, n::Integer)
         spin_2z = rand(rng, pop.spin, n),
         lambda_1 = rand(rng, pop.tide, n),
         lambda_2 = rand(rng, pop.tide, n),
-        inclination = rand(rng, pop.inclination, n)
+        inclination = rand(rng, pop.inclination, n),
     )
 end
 
@@ -96,7 +96,7 @@ function Distributions.logpdf(
         pop::COBA,
         samples::NamedTuple;
         sites::Tuple = COBA_SITES
-)
+    )
     n = _coba_sample_count(samples, sites)
     out = nothing
     if any(site -> site in sites, _COBA_MASS_SITES)
@@ -141,10 +141,16 @@ function _coba_sample_count(samples::NamedTuple, sites)
     needed = _coba_required_columns(sites)
     isempty(needed) && throw(ArgumentError("sites must name at least one COBA site"))
     missing_sites = filter(site -> !haskey(samples, site), needed)
-    isempty(missing_sites) || throw(ArgumentError(
-        "samples are missing requested COBA sites: $(join(missing_sites, ", "))"))
+    isempty(missing_sites) || throw(
+        ArgumentError(
+            "samples are missing requested COBA sites: $(join(missing_sites, ", "))"
+        )
+    )
     lengths = unique(length(getfield(samples, site)) for site in needed)
-    length(lengths) == 1 || throw(DimensionMismatch(
-        "requested COBA site columns have different lengths: $(sort(lengths))"))
+    length(lengths) == 1 || throw(
+        DimensionMismatch(
+            "requested COBA site columns have different lengths: $(sort(lengths))"
+        )
+    )
     return only(lengths)
 end

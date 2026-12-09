@@ -1,27 +1,27 @@
 using FastGaussQuadrature: gausslegendre
 using GWBackground
 using GWBackground:
-                    Detector,
-                    DetectorGeometry,
-                    Network,
-                    PowerSpectralDensity,
-                    antenna_pattern,
-                    detector_geometry,
-                    detector_location,
-                    effective_psd,
-                    gaussian_bin_scale,
-                    frequency_bin_width,
-                    default_detector_data_dir,
-                    isotropic_overlap_reduction_function,
-                    load_detector,
-                    network_cross_power_std,
-                    overlap_reduction_function,
-                    pair_cross_power_std,
-                    detector_pairs,
-                    pairwise_overlap_reduction_function,
-                    response_tensor,
-                    select_network,
-                    time_delay_from_geocenter
+    Detector,
+    DetectorGeometry,
+    Network,
+    PowerSpectralDensity,
+    antenna_pattern,
+    detector_geometry,
+    detector_location,
+    effective_psd,
+    gaussian_bin_scale,
+    frequency_bin_width,
+    default_detector_data_dir,
+    isotropic_overlap_reduction_function,
+    load_detector,
+    network_cross_power_std,
+    overlap_reduction_function,
+    pair_cross_power_std,
+    detector_pairs,
+    pairwise_overlap_reduction_function,
+    response_tensor,
+    select_network,
+    time_delay_from_geocenter
 using NPZ
 using Test
 
@@ -63,7 +63,7 @@ end
     x_min = first(psd_obj.frequency)
     x_max = last(psd_obj.frequency)
     ε = 1.0e-6 * (x_max - x_min)
-    v = psd_obj([20.0, 100.0, 1e6])
+    v = psd_obj([20.0, 100.0, 1.0e6])
     @test isfinite(v[1]) && isfinite(v[2])
     @test v[3] == Inf
     @test psd_obj(x_min) == psd_obj.psd[1]
@@ -143,8 +143,8 @@ end
     for α in (0.0, 1.0e-4, 0.01001, 0.02, 0.1, 0.29, 0.31, 1.0)
         got = GWBackground._overlap_coefficients(α)
         exact = α == 0 ?
-                (5 - 10 / 3 + 5 / 15, -10 + 40 / 3 - 50 / 15, 2.5 - 25 / 3 + 87.5 / 15) :
-                GWBackground._overlap_coefficients(big(α))
+            (5 - 10 / 3 + 5 / 15, -10 + 40 / 3 - 50 / 15, 2.5 - 25 / 3 + 87.5 / 15) :
+            GWBackground._overlap_coefficients(big(α))
         @test collect(got) ≈ collect(Float64.(exact)) atol = 1.0e-10
     end
     @test_throws ArgumentError SkySample([0.0, 1.0], [0.0, 0.0], [-0.5, 1.5])
@@ -205,7 +205,7 @@ end
     σ_network = network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0)
     @test σ_network ≈ σ_pair ./ abs.(γ) rtol = 1.0e-10
     @test network_cross_power_std(effective_psd([h1, l1], f), f; observation_time = 1.0) ≈
-          gaussian_bin_scale(;
+        gaussian_bin_scale(;
         effective_psd = effective_psd([h1, l1], f),
         frequencies = f,
         observation_time = 1.0
