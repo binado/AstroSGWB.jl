@@ -44,7 +44,7 @@ function _catalog()
         catalog;
         frequencies = _BAND,
         num_redshift_nodes = 6,
-        merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
+        merger_rate = (z, Λ) -> Λ.R₀,
         minimum_redshift = 0.05,
         maximum_redshift = 1.0
     )
@@ -108,7 +108,7 @@ end
 @testset "InspiralBackground also works in gwbackground_turing_model" begin
     _, signal, _ = _diagonal_setup()
     inspiral = InspiralBackground(
-        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        (z, Λ) -> Λ.R₀;
         frequencies = _BAND,
         minimum_redshift = 0.0,
         maximum_redshift = 1.0,

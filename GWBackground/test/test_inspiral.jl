@@ -110,7 +110,7 @@ end
         )
     end
     background = InspiralBackground(
-        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        (z, Λ) -> Λ.R₀;
         frequencies,
         minimum_redshift = 0.0,
         maximum_redshift = 2.0,
@@ -146,19 +146,33 @@ end
     @test spectrum ≈ coefficient .* frequencies .^ (-7 / 3) .* (moments * integrand)
 
     wcdm_bg = InspiralBackground(
-        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        (z, Λ) -> Λ.R₀;
         frequencies,
         minimum_redshift = 0.0,
         maximum_redshift = 2.0,
         minimum_component_mass = _MMIN,
         maximum_component_mass = _MMAX,
         redshift_quadrature_order = 8,
-        cosmology_type = FlatWCDM
+        cosmology = FlatWCDM
     )
     @test spectral_density(wcdm_bg, merge(Λ, (; w0 = -0.8))) ≉ spectrum
 
+    # The Hubble constant comes from the cosmology, so a reparametrised one needs no `Λ.H0`.
+    reduced_bg = InspiralBackground(
+        (z, Λ) -> Λ.R₀;
+        frequencies,
+        minimum_redshift = 0.0,
+        maximum_redshift = 2.0,
+        minimum_component_mass = _MMIN,
+        maximum_component_mass = _MMAX,
+        redshift_quadrature_order = 8,
+        cosmology = Λ -> FlatLCDM(100 * Λ.h, Λ.Ωm)
+    )
+    @test spectral_density(reduced_bg, (; h = Λ.H0 / 100, Ωm = Λ.Ωm, R₀ = Λ.R₀)) ≈ spectrum
+    @inferred spectral_density(background, Λ)
+
     @test_throws ArgumentError InspiralBackground(
-        (z, Λ) -> fill(Λ.R₀, length(z));
+        (z, Λ) -> Λ.R₀;
         frequencies = Float64[],
         minimum_redshift = 0.0,
         maximum_redshift = 1.0,
@@ -166,7 +180,7 @@ end
         maximum_component_mass = 30.0
     )
     @test_throws ArgumentError InspiralBackground(
-        (z, Λ) -> fill(Λ.R₀, length(z));
+        (z, Λ) -> Λ.R₀;
         frequencies,
         minimum_redshift = 0.0,
         maximum_redshift = 1.0,
