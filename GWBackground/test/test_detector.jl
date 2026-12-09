@@ -10,7 +10,6 @@ using GWBackground:
     gaussian_bin_scale,
     isotropic_overlap_reduction_function,
     network_cross_power_std,
-    noise_psd,
     overlap_reduction_function,
     pair_cross_power_std,
     pairwise_overlap_reduction_function,
@@ -48,15 +47,10 @@ using Test
     end
 end
 
-@testset "noise_psd is infinite outside the tabulated band" begin
-    curve = Network([:H1])[:H1].psd
-    x_min, x_max = first(curve.frequencies), last(curve.frequencies)
-    ε = 1.0e-6 * (x_max - x_min)
-    v = noise_psd(curve, [20.0, 100.0, 1.0e6])
-    @test isfinite(v[1]) && isfinite(v[2])
-    @test v[3] == Inf
-    @test noise_psd(curve, [x_min, x_max]) == [curve.values[1], curve.values[end]]
-    @test noise_psd(curve, [x_min - ε, x_max + ε]) == [Inf, Inf]
+@testset "out-of-band bins carry no weight in the effective PSD" begin
+    eff = effective_psd(Network([:H1, :L1]), [100.0, 1.0e6])
+    @test isfinite(eff[1])
+    @test eff[2] == Inf
 end
 
 @testset "Network from built-in detectors" begin
@@ -169,7 +163,7 @@ end
     f = [20.0, 40.0, 60.0]
     h1, l1 = pair[:H1], pair[:L1]
     γ = overlap_reduction_function(h1.detector, l1.detector, f)
-    σ_pair = pair_cross_power_std(noise_psd(h1.psd, f), noise_psd(l1.psd, f), f; observation_time = 1.0)
+    σ_pair = pair_cross_power_std(GWBackground.psd.(f, h1.psd; outside = :inf), GWBackground.psd.(f, l1.psd; outside = :inf), f; observation_time = 1.0)
     σ_network = network_cross_power_std(effective_psd(pair, f), f; observation_time = 1.0)
     @test σ_network ≈ σ_pair ./ abs.(γ) rtol = 1.0e-10
     @test σ_network ≈ gaussian_bin_scale(;

@@ -22,7 +22,7 @@ using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDetectors: Detector, detector_tensor, antenna_pattern, time_delay_from_geocenter
 import GWDetectors
-using GWNoise: TabulatedPSD, psd, psd_path
+using GWNoise: TabulatedPSD, psd
 using GWDistributions
 import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
 using BackgroundCosmology
@@ -82,7 +82,6 @@ export ReferenceCatalog,
 # GWNoise.TabulatedPSD; the overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
 export Network,
-    noise_psd,
     isotropic_overlap_reduction_function,
     overlap_reduction_function,
     pairwise_overlap_reduction_function,

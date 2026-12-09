@@ -1,19 +1,8 @@
 # A detector network pairs each GWDetectors.Detector (geometry only) with the
 # GWNoise.TabulatedPSD that describes its sensitivity, under a unique name.
 
-"""
-    noise_psd(curve::TabulatedPSD, frequencies) -> Vector{Float64}
-
-One-sided PSD of `curve` on `frequencies`, `Inf` outside the tabulated range so that
-out-of-band bins carry no weight in inverse-variance sums.
-"""
-function noise_psd(curve::TabulatedPSD, frequencies::AbstractVector{<:Real})
-    lower, upper = first(curve.frequencies), last(curve.frequencies)
-    return [lower <= f <= upper ? psd(f, curve) : Inf for f in frequencies]
-end
-
 _load_curve(curve::TabulatedPSD) = curve
-_load_curve(name::Symbol) = TabulatedPSD(psd_path(name), ' ')
+_load_curve(name::Union{Symbol, AbstractString}) = TabulatedPSD(name)
 
 """
     Network(names, detectors, psds)

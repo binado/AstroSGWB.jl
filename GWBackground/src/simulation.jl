@@ -136,7 +136,7 @@ function simulate_background(
         mean = overlap .* strain_spectral_density
         if simulate_detector_noise
             sigma = pair_cross_power_std(
-                noise_psd(detector_1.psd, frequencies), noise_psd(detector_2.psd, frequencies),
+                psd.(frequencies, detector_1.psd; outside = :inf), psd.(frequencies, detector_2.psd; outside = :inf),
                 frequencies;
                 observation_time
             )

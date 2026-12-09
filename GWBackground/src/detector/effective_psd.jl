@@ -42,7 +42,7 @@ function effective_psd(network::Network, frequencies::AbstractVector{<:Real})
         throw(ArgumentError("effective_psd requires at least two detectors"))
     f = Float64.(collect(frequencies))
     orf = pairwise_overlap_reduction_function(network.detectors, f)
-    psd_vecs = [noise_psd(curve, f) for curve in network.psds]
+    psd_vecs = [psd.(f, curve; outside = :inf) for curve in network.psds]
     psds = Matrix(reduce(hcat, psd_vecs)) # nfreq × n_det
     denom = _orf_psd_pairwise_weight(orf, psds)
     eff = similar(denom)

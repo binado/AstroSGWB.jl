@@ -33,7 +33,7 @@ function _pair_layout(network::Network, frequencies, observed, observation_time)
         detector_2 = network[second]
         overlap[index, :] = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
         sigma[index, :] = pair_cross_power_std(
-            noise_psd(detector_1.psd, frequencies), noise_psd(detector_2.psd, frequencies), frequencies;
+            psd.(frequencies, detector_1.psd; outside = :inf), psd.(frequencies, detector_2.psd; outside = :inf), frequencies;
             observation_time
         )
     end
@@ -285,7 +285,7 @@ function cross_correlation_estimator(
         detector_1 = network[first]
         detector_2 = network[second]
         overlap = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
-        product = noise_psd(detector_1.psd, frequencies) .* noise_psd(detector_2.psd, frequencies)
+        product = psd.(frequencies, detector_1.psd; outside = :inf) .* psd.(frequencies, detector_2.psd; outside = :inf)
         weight = overlap ./ product
         numerator .+= weight .* pair_spectral_density[index, :]
         denominator .+= weight .* overlap
