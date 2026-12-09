@@ -32,28 +32,15 @@ struct SkySample
     end
 end
 
-function _sky_antenna(
-        tensor::AbstractMatrix{<:Real},
-        location::NTuple{3, <:Real},
-        sky::SkySample
-    )
+function _sky_antenna(detector::Detector, sky::SkySample)
     n = length(sky.weight)
     plus = Vector{Float64}(undef, n)
     cross = Vector{Float64}(undef, n)
     delay = Vector{Float64}(undef, n)
     for k in 1:n
-        plus[k],
-            cross[k] = antenna_pattern(
-            tensor, 0.0;
-            right_ascension = sky.right_ascension[k],
-            declination = sky.declination[k],
-            polarization_angle = 0.0
-        )
-        delay[k] = time_delay_from_geocenter(
-            location, 0.0;
-            right_ascension = sky.right_ascension[k],
-            declination = sky.declination[k]
-        )
+        ra, dec = sky.right_ascension[k], sky.declination[k]
+        plus[k], cross[k] = antenna_pattern(ra, dec, 0.0, 0.0, detector)
+        delay[k] = time_delay_from_geocenter(ra, dec, 0.0, detector)
     end
     return plus, cross, delay
 end
@@ -89,21 +76,12 @@ function _overlap_coefficients(α::Real)
     )
 end
 
-function _pair_contractions(first::DetectorGeometry, second::DetectorGeometry)
-    left = response_tensor(first)
-    right = response_tensor(second)
-    origin = detector_location(first)
-    destination = detector_location(second)
-    separation = (
-        origin[1] - destination[1],
-        origin[2] - destination[2],
-        origin[3] - destination[3],
-    )
-    distance = sqrt(separation[1]^2 + separation[2]^2 + separation[3]^2)
-    direction = distance == 0 ? (0.0, 0.0, 0.0) :
-        (
-            separation[1] / distance, separation[2] / distance, separation[3] / distance,
-        )
+function _pair_contractions(first::Detector, second::Detector)
+    left = detector_tensor(first)
+    right = detector_tensor(second)
+    separation = first.vertex - second.vertex
+    distance = norm(separation)
+    direction = distance == 0 ? zero(separation) : separation / distance
     contract = sum(left .* right)
     left_arm = ntuple(
         i -> left[i, 1] * direction[1] + left[i, 2] * direction[2] +
@@ -131,14 +109,13 @@ end
 """
     isotropic_overlap_reduction_function(first, second, frequencies) -> Vector{Float64}
 
-Normalized overlap reduction function of two [`DetectorGeometry`](@ref) values.
-Elevation and both arm tilts enter through [`response_tensor`](@ref) and
-[`detector_location`](@ref). The value is the Allen–Romano closed form, so it
-does not depend on a sky grid.
+Normalized overlap reduction function of two `GWDetectors.Detector`s. Vertex
+elevation and arm tilt enter through `detector_tensor` and the vertex position. The
+value is the Allen–Romano closed form, so it does not depend on a sky grid.
 """
 function isotropic_overlap_reduction_function(
-        first::DetectorGeometry,
-        second::DetectorGeometry,
+        first::Detector,
+        second::Detector,
         frequencies::AbstractVector{<:Real}
     )
     contract, mixed, quartic, distance = _pair_contractions(first, second)
@@ -157,15 +134,13 @@ The closed form above is the production value; pass a sky sample only to
 compare a chosen quadrature.
 """
 function isotropic_overlap_reduction_function(
-        first::DetectorGeometry,
-        second::DetectorGeometry,
+        first::Detector,
+        second::Detector,
         frequencies::AbstractVector{<:Real},
         sky::SkySample
     )
-    plus_1, cross_1,
-        delay_1 = _sky_antenna(response_tensor(first), detector_location(first), sky)
-    plus_2, cross_2,
-        delay_2 = _sky_antenna(response_tensor(second), detector_location(second), sky)
+    plus_1, cross_1, delay_1 = _sky_antenna(first, sky)
+    plus_2, cross_2, delay_2 = _sky_antenna(second, sky)
     geometric = @. plus_1 * plus_2 + cross_1 * cross_2
     relative_delay = delay_1 .- delay_2
     weight = sky.weight
@@ -181,29 +156,27 @@ function isotropic_overlap_reduction_function(
 end
 
 """
-    generalized_overlap_reduction_function(detectors, frequencies, sky) -> Array{Float64,4}
+    generalized_overlap_reduction_function(network, frequencies, sky) -> Array{Float64,4}
 
-`Γ[p, k, q, l]`, the sky average of the product of pair responses on `sky`.
-The average is `4 ∫ dΩ/4π`, matching the unpolarized Stokes `II` overlap.
+`Γ[p, k, q, l]`, the sky average of the product of pair responses on `sky`, with pairs
+in [`detector_pairs`](@ref) order. The average is `4 ∫ dΩ/4π`, matching the unpolarized
+Stokes `II` overlap.
 """
 function generalized_overlap_reduction_function(
-        detectors::AbstractVector{<:Detector},
+        network::Network,
         frequencies::AbstractVector{<:Real},
         sky::SkySample
     )
-    geometries = [detector_geometry(detector) for detector in detectors]
-    antenna = [
-        _sky_antenna(response_tensor(geometry), detector_location(geometry), sky)
-            for geometry in geometries
-    ]
-    pair_list = detector_pairs(Network(detectors))
-    by_name = Dict(detector.name => i for (i, detector) in enumerate(detectors))
+    antenna = Dict(
+        name => _sky_antenna(network[name].detector, sky) for name in network.names
+    )
+    pair_list = detector_pairs(network)
     nfreq = length(frequencies)
     npair = length(pair_list)
     response = zeros(npair, nfreq, length(sky.weight))
     for (p, (name_a, name_b)) in enumerate(pair_list)
-        plus_a, cross_a, delay_a = antenna[by_name[name_a]]
-        plus_b, cross_b, delay_b = antenna[by_name[name_b]]
+        plus_a, cross_a, delay_a = antenna[name_a]
+        plus_b, cross_b, delay_b = antenna[name_b]
         geometric = @. plus_a * plus_b + cross_a * cross_b
         relative_delay = delay_a .- delay_b
         for (k, frequency) in enumerate(frequencies)
@@ -228,9 +201,7 @@ function overlap_reduction_function(
         detector_2::Detector,
         frequencies::AbstractVector{<:Real}
     )
-    return isotropic_overlap_reduction_function(
-        detector_geometry(detector_1), detector_geometry(detector_2), frequencies
-    )
+    return isotropic_overlap_reduction_function(detector_1, detector_2, frequencies)
 end
 
 """
@@ -254,44 +225,4 @@ function pairwise_overlap_reduction_function(
         end
     end
     return out
-end
-
-"""
-    Network(detectors)
-
-Detectors with unique names. [`detector_pairs`](@ref) walks unordered pairs in sorted-name order.
-"""
-struct Network
-    detectors::Vector{Detector}
-    function Network(detectors::AbstractVector{<:Detector})
-        names = [detector.name for detector in detectors]
-        length(unique(names)) == length(names) ||
-            throw(ArgumentError("detector names must be unique"))
-        return new(collect(Detector, detectors))
-    end
-end
-
-"""`load_detector(name)` is [`Detector`](@ref)`(name)`."""
-load_detector(name::AbstractString; kwargs...) = Detector(name; kwargs...)
-
-"""
-    select_network(names, detectors) -> Network
-
-Keep `names`, in that order.
-"""
-function select_network(names, detectors)
-    by_name = Dict(detector.name => detector for detector in detectors)
-    chosen = Detector[]
-    for name in names
-        haskey(by_name, String(name)) ||
-            throw(ArgumentError("network is missing detector $(repr(name))"))
-        push!(chosen, by_name[String(name)])
-    end
-    return Network(chosen)
-end
-
-"""Unordered detector pairs in sorted-name order."""
-function detector_pairs(network::Network)
-    names = sort([detector.name for detector in network.detectors])
-    return [(names[i], names[j]) for i in 1:length(names) for j in (i + 1):length(names)]
 end

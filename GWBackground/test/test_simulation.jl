@@ -2,7 +2,7 @@ using FrequencyDomainWaveforms: TaylorF2
 using HDF5: create_group, h5open
 using GWBackground:
     BackgroundDraw,
-    Detector,
+    Network,
     overlap_reduction_function,
     project_background,
     read_background,
@@ -31,7 +31,7 @@ function _event()
 end
 
 @testset "project_background is deterministic" begin
-    detectors = [Detector("H1"), Detector("L1")]
+    detectors = Network([:H1, :L1])
     events = (_event(),)
     first = project_background(
         events, TaylorF2(), detectors, _FREQUENCIES; observation_time = second_to_year(1000.0)
@@ -54,7 +54,7 @@ end
 end
 
 @testset "noise-free simulation sits on the overlap times the spectrum" begin
-    detectors = [Detector("H1"), Detector("L1"), Detector("V1")]
+    detectors = Network([:H1, :L1, :V1])
     frequencies = range(25.0; step = 25.0, length = 3)
     spectrum = [1.0e-48, 4.0e-49, 1.0e-49]
     quiet = simulate_background(
@@ -66,9 +66,9 @@ end
         observation_time = 1.0, simulate_detector_noise = false
     )
     @test quiet.pair_spectral_density == other.pair_spectral_density
-    for (index, (first, second)) in enumerate((("H1", "L1"), ("H1", "V1"), ("L1", "V1")))
+    for (index, (first, second)) in enumerate(((:H1, :L1), (:H1, :V1), (:L1, :V1)))
         overlap = overlap_reduction_function(
-            Detector(first), Detector(second), frequencies
+            detectors[first].detector, detectors[second].detector, frequencies
         )
         @test quiet.pair_spectral_density[index, :] ≈ overlap .* spectrum
     end

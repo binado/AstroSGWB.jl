@@ -3,10 +3,10 @@
 Kernels below the inference layer: cosmology-agnostic physics, detectors, catalogs, likelihoods. Entry point: `src/GWBackground.jl`.
 
 - Production spectrum: `CatalogModel` over a face-on `ReferenceCatalog` (`src/catalog/reference.jl`), scored on a `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood`.
-- Detector code: `src/detector/`; definitions and noise curves: `assets/detector/`.
+- Detector code: `src/detector/`. Geometry is `GWDetectors.Detector` and noise curves are `GWNoise.TabulatedPSD` (GravitationalWaves.jl); a `Network` pairs them under unique names. Use their APIs; do not copy detector tables or noise curves into this repo.
 - Cosmology comes from BackgroundCosmology.jl and distributions from GWDistributions (GravitationalWaves.jl); both are declared in `Project.toml`. Use their APIs; do not copy them into this repo.
 - Waveforms for new catalogs come from `FrequencyDomainWaveforms` in GravitationalWaves.jl, not a local generator.
-- Detector-accepting functions take `(detectors, frequencies)` in that order. Observation time is `observation_time` in Julian years.
+- Network-accepting functions take `(network, frequencies)` in that order. Observation time is `observation_time` in Julian years.
 
 ## Testing
 

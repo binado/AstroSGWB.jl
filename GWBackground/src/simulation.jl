@@ -37,7 +37,7 @@ function _event_sky(source::NamedTuple)
 end
 
 """
-    project_background(sources, generator, detectors, frequencies; observation_time)
+    project_background(sources, generator, network, frequencies; observation_time)
 
 Incoherent pair spectra of the supplied events, in Hz⁻¹, divided by
 `observation_time` (in years). No random numbers are drawn. `segment_counts` is
@@ -46,21 +46,17 @@ one entry, the number of events.
 function project_background(
         sources,
         generator::AbstractWaveformGenerator,
-        detectors,
+        network::Network,
         frequencies::AbstractRange{<:Real};
         observation_time::Real
     )
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
     duration = year_to_second(observation_time)
-    network = Network(detectors)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("project_background needs at least one detector pair"))
     det_vec = network.detectors
-    name_to_idx = Dict(detector.name => i for (i, detector) in enumerate(det_vec))
-    geometries = [detector_geometry(detector) for detector in det_vec]
-    tensors = [response_tensor(geometry) for geometry in geometries]
-    locations = [detector_location(geometry) for geometry in geometries]
+    name_to_idx = Dict(name => i for (i, name) in enumerate(network.names))
     pair_indices = [(name_to_idx[a], name_to_idx[b]) for (a, b) in pair_list]
 
     freq_range = range(
@@ -81,14 +77,10 @@ function project_background(
         cross = @view polarizations[:, 2]
         right_ascension, declination, polarization_angle = _event_sky(source)
         for d in 1:ndet
-            plus_factor,
-                cross_factor = antenna_pattern(
-                tensors[d], 0.0;
-                right_ascension, declination, polarization_angle
+            plus_factor, cross_factor = antenna_pattern(
+                right_ascension, declination, polarization_angle, 0.0, det_vec[d]
             )
-            delay = time_delay_from_geocenter(
-                locations[d], 0.0; right_ascension, declination
-            )
+            delay = time_delay_from_geocenter(right_ascension, declination, 0.0, det_vec[d])
             @inbounds for f in 1:nfreq
                 strain[f, d] = (plus_factor * plus[f] + cross_factor * cross[f]) *
                     cis(-2π * freq_vec[f] * delay)
@@ -105,7 +97,7 @@ function project_background(
 end
 
 """
-    simulate_background([rng], strain_spectral_density, detectors, frequencies;
+    simulate_background([rng], strain_spectral_density, network, frequencies;
         observation_time, num_segments=1, expected_count=1, simulate_detector_noise=false)
 
 Pair cross powers whose noise-free value is `γ_ab(f) S_h(f)`. `observation_time`
@@ -118,7 +110,7 @@ deviation.
 function simulate_background(
         rng::AbstractRNG,
         strain_spectral_density::AbstractVector{<:Real},
-        detectors,
+        network::Network,
         frequencies::AbstractVector{<:Real};
         observation_time::Real,
         num_segments::Integer = 1,
@@ -130,21 +122,22 @@ function simulate_background(
     expected_count >= 0 || throw(ArgumentError("expected_count must be nonnegative"))
     length(strain_spectral_density) == length(frequencies) ||
         throw(DimensionMismatch("strain spectral density must match the frequency grid"))
-    network = Network(detectors)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("simulate_background needs at least two detectors"))
-    by_name = Dict(detector.name => detector for detector in network.detectors)
     counts = [rand(rng, Poisson(expected_count)) for _ in 1:num_segments]
     spectrum = Matrix{Float64}(undef, length(pair_list), length(frequencies))
     for (index, (first, second)) in enumerate(pair_list)
-        detector_1 = by_name[first]
-        detector_2 = by_name[second]
-        overlap = overlap_reduction_function(detector_1, detector_2, frequencies)
+        detector_1 = network[first]
+        detector_2 = network[second]
+        overlap = overlap_reduction_function(
+            detector_1.detector, detector_2.detector, frequencies
+        )
         mean = overlap .* strain_spectral_density
         if simulate_detector_noise
             sigma = pair_cross_power_std(
-                detector_1.psd(frequencies), detector_2.psd(frequencies), frequencies;
+                noise_psd(detector_1.psd, frequencies), noise_psd(detector_2.psd, frequencies),
+                frequencies;
                 observation_time
             )
             spectrum[index, :] = mean .+ sigma .* randn(rng, length(frequencies))
@@ -157,12 +150,12 @@ end
 
 function simulate_background(
         strain_spectral_density::AbstractVector{<:Real},
-        detectors,
+        network::Network,
         frequencies::AbstractVector{<:Real};
         kwargs...
     )
     return simulate_background(
-        Random.default_rng(), strain_spectral_density, detectors, frequencies; kwargs...
+        Random.default_rng(), strain_spectral_density, network, frequencies; kwargs...
     )
 end
 

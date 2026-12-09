@@ -16,16 +16,11 @@ struct _PairLayout
     observation_time::Float64
 end
 
-function _pair_layout(detectors, frequencies, observed, observation_time)
+function _pair_layout(network::Network, frequencies, observed, observation_time)
     observation_time > 0 || throw(ArgumentError("observation_time must be positive"))
-    network = Network(detectors)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("likelihood requires at least two detectors"))
-    names = [detector.name for detector in network.detectors]
-    allunique(names) ||
-        throw(ArgumentError("detector names must be unique; got $(names)"))
-    by_name = Dict(detector.name => detector for detector in network.detectors)
     frequencies = Float64.(collect(frequencies))
     npair = length(pair_list)
     nfreq = length(frequencies)
@@ -34,11 +29,11 @@ function _pair_layout(detectors, frequencies, observed, observation_time)
     overlap = Matrix{Float64}(undef, npair, nfreq)
     sigma = Matrix{Float64}(undef, npair, nfreq)
     for (index, (first, second)) in enumerate(pair_list)
-        detector_1 = by_name[first]
-        detector_2 = by_name[second]
-        overlap[index, :] = overlap_reduction_function(detector_1, detector_2, frequencies)
+        detector_1 = network[first]
+        detector_2 = network[second]
+        overlap[index, :] = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
         sigma[index, :] = pair_cross_power_std(
-            detector_1.psd(frequencies), detector_2.psd(frequencies), frequencies;
+            noise_psd(detector_1.psd, frequencies), noise_psd(detector_2.psd, frequencies), frequencies;
             observation_time
         )
     end
@@ -70,7 +65,7 @@ function _flatten(matrix::AbstractMatrix)
 end
 
 """
-    DiagonalGaussianLikelihood(model, detectors, frequencies, observed; observation_time)
+    DiagonalGaussianLikelihood(model, network, frequencies, observed; observation_time)
 
 Gaussian likelihood of pair cross powers with detector noise only. `observed`
 has shape `(npair, nfreq)` in [`detector_pairs`](@ref) order. `observation_time` is in years.
@@ -82,18 +77,18 @@ end
 
 function DiagonalGaussianLikelihood(
         model,
-        detectors,
+        network::Network,
         frequencies,
         observed;
         observation_time::Real
     )
     return DiagonalGaussianLikelihood(
-        model, _pair_layout(detectors, frequencies, observed, observation_time)
+        model, _pair_layout(network, frequencies, observed, observation_time)
     )
 end
 
 """
-    DenseGaussianLikelihood(model, detectors, frequencies, observed, sky; observation_time)
+    DenseGaussianLikelihood(model, network, frequencies, observed, sky; observation_time)
 
 The diagonal likelihood plus the intensity second moment contracted with the
 generalized overlap of `sky`.
@@ -119,14 +114,14 @@ end
 
 function DenseGaussianLikelihood(
         model,
-        detectors,
+        network::Network,
         frequencies,
         observed,
         sky::SkySample;
         observation_time::Real
     )
-    layout = _pair_layout(detectors, frequencies, observed, observation_time)
-    overlap = generalized_overlap_reduction_function(detectors, frequencies, sky)
+    layout = _pair_layout(network, frequencies, observed, observation_time)
+    overlap = generalized_overlap_reduction_function(network, frequencies, sky)
     return DenseGaussianLikelihood(model, layout, overlap)
 end
 
@@ -268,34 +263,29 @@ function amplitude_variance(weights::AbstractVector{<:Real}, covariance::Abstrac
 end
 
 """
-    cross_correlation_estimator(pair_spectral_density, detectors, frequencies)
+    cross_correlation_estimator(pair_spectral_density, network, frequencies)
 
 Inverse-variance combination of pair spectra. Its mean is `S_h` when each pair
 measures `γ_ab S_h`.
 """
 function cross_correlation_estimator(
         pair_spectral_density::AbstractMatrix{<:Real},
-        detectors,
+        network::Network,
         frequencies::AbstractVector{<:Real}
     )
-    network = Network(detectors)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("cross_correlation_estimator requires at least two detectors"))
-    names = [detector.name for detector in network.detectors]
-    allunique(names) ||
-        throw(ArgumentError("detector names must be unique; got $(names)"))
-    by_name = Dict(detector.name => detector for detector in network.detectors)
     frequencies = Float64.(collect(frequencies))
     size(pair_spectral_density) == (length(pair_list), length(frequencies)) ||
         throw(DimensionMismatch("pair_spectral_density must have shape (npair, nfreq)"))
     numerator = zeros(length(frequencies))
     denominator = zeros(length(frequencies))
     for (index, (first, second)) in enumerate(pair_list)
-        detector_1 = by_name[first]
-        detector_2 = by_name[second]
-        overlap = overlap_reduction_function(detector_1, detector_2, frequencies)
-        product = detector_1.psd(frequencies) .* detector_2.psd(frequencies)
+        detector_1 = network[first]
+        detector_2 = network[second]
+        overlap = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
+        product = noise_psd(detector_1.psd, frequencies) .* noise_psd(detector_2.psd, frequencies)
         weight = overlap ./ product
         numerator .+= weight .* pair_spectral_density[index, :]
         denominator .+= weight .* overlap

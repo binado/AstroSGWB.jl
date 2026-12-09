@@ -19,8 +19,10 @@ using ForwardDiff
 using HDF5
 using LinearAlgebra
 using Random
-using TOML
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
+using GWDetectors: Detector, detector_tensor, antenna_pattern, time_delay_from_geocenter
+import GWDetectors
+using GWNoise: TabulatedPSD, psd, psd_path
 using GWDistributions
 import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
 using BackgroundCosmology
@@ -36,10 +38,7 @@ include("frequency.jl")
 include("waveform.jl")
 include("spectral_density.jl")
 include("catalog/reference.jl")
-include("detector/psd.jl")
-include("detector/detector.jl")
-include("detector/geometry.jl")
-include("detector/antenna.jl")
+include("detector/network.jl")
 include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
@@ -79,25 +78,17 @@ export ReferenceCatalog,
     read_population_file,
     BACKGROUND_FORMAT_VERSION
 
-# Detector network. The overlap comes from the response tensors, so elevation and
+# Detector network. Detector geometry is GWDetectors.Detector and noise curves are
+# GWNoise.TabulatedPSD; the overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
-export Detector,
-    PowerSpectralDensity,
-    default_detector_data_dir,
-    DetectorGeometry,
-    detector_geometry,
-    detector_location,
-    response_tensor,
-    antenna_pattern,
-    time_delay_from_geocenter,
+export Network,
+    noise_psd,
     isotropic_overlap_reduction_function,
     overlap_reduction_function,
     pairwise_overlap_reduction_function,
     NORMALIZED_ORF_SCALE,
-    Network,
     SkySample,
     generalized_overlap_reduction_function,
-    load_detector,
     select_network,
     detector_pairs,
     effective_psd,

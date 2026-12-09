@@ -2,10 +2,10 @@ using Distributions: Uniform, logpdf
 using GWBackground:
     CatalogModel,
     DenseGaussianLikelihood,
-    Detector,
     DiagonalGaussianLikelihood,
     FlatLCDM,
     InspiralBackground,
+    Network,
     ReferenceCatalog,
     SkySample,
     importance_relative_ess,
@@ -52,7 +52,7 @@ end
 
 const _Λ = (; H0 = 67.66, Ωm = 0.3, R₀ = 30.0)
 
-const _DETECTORS = [Detector("H1"), Detector("L1")]
+const _DETECTORS = Network([:H1, :L1])
 
 function _diagonal_setup()
     catalog = _catalog()

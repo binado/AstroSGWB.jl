@@ -62,8 +62,12 @@ begin
 
     _repo_root = normpath(joinpath(@__DIR__, ".."))
 
-    detnames = [:S1, :R1, :C1]
-    detectors = map(Detector ∘ string, detnames)
+    # Einstein Telescope sites use the ET-D curve. `GWDetectors.sensitivities` defaults to
+    # ET_COBA_15km instead, so it is named explicitly here.
+    network = Network(
+        [:S1, :R1, :C1];
+        psds = (; S1 = :ET_000A_18_ETD_hlf, R1 = :ET_000A_18_ETD_hlf)
+    )
     sample_only = (:H0,)
 
     seed = 42
@@ -114,7 +118,7 @@ begin
         @warn "nchains differs from Base.Threads.nthreads()" nchains num_threads
     end
 
-    @info "building reference catalog" detectors = join((d.name for d in detectors), ",")
+    @info "building reference catalog" detectors = join(network.names, ",")
     # Observed band. The catalog band must cover it redshifted over the window; the
     # tail beyond `catalog_frequencies` (high z) truncates to zero by design.
     frequencies = range(20.0; step = 4.0, length = 16)
@@ -148,25 +152,25 @@ begin
         minimum_redshift = reference_redshift,
         maximum_redshift
     )
-    npair = length(detector_pairs(Network(detectors)))
+    npair = length(detector_pairs(network))
     signal = let
         provisional = DiagonalGaussianLikelihood(
-            model, detectors, frequencies, zeros(npair, length(frequencies));
+            model, network, frequencies, zeros(npair, length(frequencies));
             observation_time
         )
         mean_cross_power(provisional, fiducials)
     end
     pair_likelihood = DiagonalGaussianLikelihood(
-        model, detectors, frequencies, signal; observation_time
+        model, network, frequencies, signal; observation_time
     )
-    eff_psd = effective_psd(detectors, frequencies)
+    eff_psd = effective_psd(network, frequencies)
     @info "reference catalog built" n_frequency_bins = length(frequencies) n_sources = size(
         reference.intensity, 2
     )
 
     mkpath(output_dir)
     timestamp = format(now(), "yyyymmdd-HHMMSS")
-    det_suffix = join((d.name for d in detectors), ",")
+    det_suffix = join(network.names, ",")
     params_suffix = join(sample_only, "-")
     base = "$(output_prefix)-$(params_suffix)-det=$(det_suffix)-seed$(seed)-$(timestamp)"
     output_nc = joinpath(output_dir, "$base.nc")
@@ -329,7 +333,6 @@ begin
     using GWBackground:
         COBA,
         OrderedUniformSourceMassPair,
-        Detector,
         effective_psd,
         CatalogModel,
         DiagonalGaussianLikelihood,
