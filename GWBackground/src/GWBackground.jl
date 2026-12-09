@@ -37,6 +37,7 @@ include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
 include("spectral_density.jl")
+include("forward.jl")
 include("catalog/reference.jl")
 include("detector/network.jl")
 include("detector/overlap.jl")
@@ -49,8 +50,13 @@ include("snr.jl")
 
 # Catalog I/O
 export ReferenceCatalog,
+    AbstractBackgroundModel,
     CatalogModel,
+    AbstractWeighting,
+    UniformWeights,
     Reweighting,
+    ForwardPass,
+    forward,
     phinney_kernel,
     propagation_distance_ratio,
     relative_ess,

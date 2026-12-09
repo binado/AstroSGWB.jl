@@ -130,10 +130,10 @@ end
         redshift_quadrature_order=64, cosmology_type=FlatLCDM)
 
 Closed-form inspiral spectrum for a uniform ordered component-mass population on
-`frequencies`. `merger_rate(redshift, Λ)` returns the source-frame rate density in
-Gpc⁻³ yr⁻¹.
+`frequencies`. `merger_rate(z, Λ)` returns the source-frame rate density at one redshift,
+in Gpc⁻³ yr⁻¹.
 """
-struct InspiralBackground{C <: AbstractCosmology, F}
+struct InspiralBackground{C <: AbstractCosmology, F} <: AbstractBackgroundModel
     merger_rate::F
     frequencies::Vector{Float64}
     redshift::Vector{Float64}
@@ -189,9 +189,7 @@ function spectral_density(
         Λ::NamedTuple
     ) where {C <: AbstractCosmology}
     cosmo = cosmology(C, Λ)
-    rate = model.merger_rate(model.redshift, Λ)
-    length(rate) == length(model.redshift) ||
-        throw(DimensionMismatch("merger_rate must return one value per redshift node"))
+    rate = _merger_rate(model, Λ)
     integrand = [
         model.redshift_weights[node] * rate[node] /
             (E(cosmo, model.redshift[node]) * (1 + model.redshift[node])^(4 / 3))

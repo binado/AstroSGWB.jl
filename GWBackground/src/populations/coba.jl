@@ -98,34 +98,29 @@ function Distributions.logpdf(
         sites::Tuple = COBA_SITES
     )
     n = _coba_sample_count(samples, sites)
-    out = nothing
-    if any(site -> site in sites, _COBA_MASS_SITES)
+    mass = if any(in(sites), _COBA_MASS_SITES)
         m1 = samples.source_frame_mass_1
         m2 = samples.source_frame_mass_2
-        mass_lp = [logpdf(pop.mass, (m1[i], m2[i])) for i in 1:n]
-        out = mass_lp
+        ([logpdf(pop.mass, (m1[i], m2[i])) for i in 1:n],)
+    else
+        ()
     end
-    if :spin_1z in sites
-        lp = logpdf.(Ref(pop.spin), samples.spin_1z)
-        out = out === nothing ? lp : out .+ lp
-    end
-    if :spin_2z in sites
-        lp = logpdf.(Ref(pop.spin), samples.spin_2z)
-        out = out === nothing ? lp : out .+ lp
-    end
-    if :lambda_1 in sites
-        lp = logpdf.(Ref(pop.tide), samples.lambda_1)
-        out = out === nothing ? lp : out .+ lp
-    end
-    if :lambda_2 in sites
-        lp = logpdf.(Ref(pop.tide), samples.lambda_2)
-        out = out === nothing ? lp : out .+ lp
-    end
-    if :inclination in sites
-        lp = logpdf.(Ref(pop.inclination), samples.inclination)
-        out = out === nothing ? lp : out .+ lp
-    end
-    return out === nothing ? zeros(Float64, n) : out
+    marginals = (
+        logpdf.(Ref(law), samples[site]) for (site, law) in _coba_marginals(pop)
+            if site in sites
+    )
+    return reduce(+, Iterators.flatten((mass, marginals)); init = zeros(Float64, n))
+end
+
+# Independent one-column sites and their laws, in `COBA_SITES` order.
+function _coba_marginals(pop::COBA)
+    return (
+        :spin_1z => pop.spin,
+        :spin_2z => pop.spin,
+        :lambda_1 => pop.tide,
+        :lambda_2 => pop.tide,
+        :inclination => pop.inclination,
+    )
 end
 
 # `COBA`'s two mass sites are one joint, so a request for either needs both columns.

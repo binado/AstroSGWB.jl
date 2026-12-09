@@ -6,6 +6,7 @@ using GWBackground:
     FlatWCDM,
     OrderedUniformSourceMassPair,
     Reweighting,
+    UniformWeights,
     JULIAN_YEAR_SEC,
     ReferenceCatalog,
     E,
@@ -39,11 +40,9 @@ function _catalog(first, second)
     )
 end
 
-function _rate(redshift, Λ)
-    return fill(Λ.R₀, length(redshift))
-end
+_rate(z, Λ) = Λ.R₀
 
-function _model(catalog; log_prob = nothing, cache_second_moment = false)
+function _model(catalog; weighting = UniformWeights())
     return CatalogModel(
         catalog;
         frequencies = [20.0, 40.0, 80.0],
@@ -51,8 +50,7 @@ function _model(catalog; log_prob = nothing, cache_second_moment = false)
         merger_rate = _rate,
         minimum_redshift = 0.1,
         maximum_redshift = 2.0,
-        reweighting = log_prob === nothing ? nothing : Reweighting(log_prob),
-        cache_second_moment
+        weighting
     )
 end
 
@@ -177,7 +175,7 @@ end
                 for i in 1:2
         ]
     end
-    shifted = _model(catalog; log_prob)
+    shifted = _model(catalog; weighting = Reweighting(log_prob))
     @test importance_relative_ess(shifted, _Λ) ≈ 0.5
     @test spectral_density(shifted, _Λ) ≉ spectral_density(_model(catalog), _Λ)
 end
@@ -193,7 +191,7 @@ end
                 for i in eachindex(intrinsic.source_frame_mass_1)
         ]
     end
-    model = _model(catalog; log_prob)
+    model = _model(catalog; weighting = Reweighting(log_prob))
     spectrum_at(μ) = spectral_density(model, merge(_Λ, (; μ)))[2]
     μ0 = 1.7
     gradient = ForwardDiff.derivative(spectrum_at, μ0)
@@ -236,37 +234,33 @@ end
         catalog; frequencies = [20.0, 320.0], num_redshift_nodes = 4,
         merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0
     )
-    # A reweighted model cannot cache the Λ-independent Gram matrix.
-    @test_throws ArgumentError _model(
-        catalog; log_prob = (x, Λ) -> zeros(2), cache_second_moment = true
-    )
     # A wrong-length or NaN target density is an error, not a silent broadcast.
     @test_throws DimensionMismatch spectral_density(
-        _model(catalog; log_prob = (x, Λ) -> zeros(3)), _Λ
+        _model(catalog; weighting = Reweighting((x, Λ) -> zeros(3))), _Λ
     )
     @test_throws ArgumentError spectral_density(
-        _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0]), _Λ
+        _model(catalog; weighting = Reweighting((x, Λ) -> [NaN, 0.0])), _Λ
     )
     @test_throws ArgumentError relative_ess([0.0, NaN])
     @test isnan(relative_ess([0.0, NaN]; strict = false))
     @test_throws ArgumentError relative_ess([0.0, Inf])
-    # A rate callable of the wrong length is caught.
+    # The rate is a scalar per redshift; a vector-valued callable is caught.
     bad_rate = CatalogModel(
         catalog; frequencies = [20.0, 40.0], num_redshift_nodes = 4,
         merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0
     )
-    @test_throws DimensionMismatch spectral_density(bad_rate, _Λ)
+    @test_throws TypeError spectral_density(bad_rate, _Λ)
 end
 
 @testset "Unweighted CatalogModel caches the contraction" begin
     catalog = _catalog(fill(1.0e-46, 5), 2.0e-46 .* [1.0, 0.9, 0.7, 0.4, 0.1])
     plain = _model(catalog)
-    cached = _model(catalog; cache_second_moment = true)
-    zero_weights = _model(catalog; log_prob = (x, Λ) -> zeros(2))
-    @test plain.reweighting === nothing
-    @test plain.cached_mean isa Vector{Float64} && plain.cached_gram === nothing
-    @test cached.cached_gram isa Matrix{Float64}
-    @test zero_weights.cached_mean === nothing && zero_weights.reweighting isa Reweighting
+    cached = _model(catalog; weighting = UniformWeights(; cache_second_moment = true))
+    zero_weights = _model(catalog; weighting = Reweighting((x, Λ) -> zeros(2)))
+    @test plain.weighting.mean_intensity isa Vector{Float64}
+    @test plain.weighting.gram === nothing
+    @test cached.weighting.gram isa Matrix{Float64}
+    @test zero_weights.weighting isa Reweighting
     # Uniform weights and an explicit zero log-weight reweighting agree exactly.
     @test spectral_density(plain, _Λ) ≈ spectral_density(zero_weights, _Λ) rtol = 1.0e-13
     @test intensity_second_moment(plain, _Λ) ≈ intensity_second_moment(zero_weights, _Λ) rtol = 1.0e-12

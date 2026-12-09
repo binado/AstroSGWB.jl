@@ -13,7 +13,7 @@ In this notebook, we perform Bayesian inference on the cosmological and astrophy
 This notebook is the only MCMC entry point and reads no configuration file: every setting lives in the configuration cell below.
 
 !!! note "Catalog"
-    The reference catalog is 700k face-on BNS-like sources drawn from `COBA` with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are not forwarded: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent `merger_rate(redshift, Λ)` for a physical population.
+    The reference catalog is 700k face-on BNS-like sources drawn from `COBA` with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are not forwarded: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent scalar `merger_rate(z, Λ)` for a physical population.
 """
 
 # ╔═╡ 9a4b3c2d-5f6e-4b7a-8c1d-2e3f4a5b6c7d
@@ -143,7 +143,7 @@ begin
         reference;
         frequencies,
         num_redshift_nodes = 16,
-        merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
+        merger_rate = (z, Λ) -> Λ.R₀,
         minimum_redshift = reference_redshift,
         maximum_redshift
     )

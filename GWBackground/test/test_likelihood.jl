@@ -5,6 +5,8 @@ using GWBackground:
     DenseGaussianLikelihood,
     DiagonalGaussianLikelihood,
     FlatLCDM,
+    Reweighting,
+    forward,
     InspiralBackground,
     Network,
     ReferenceCatalog,
@@ -38,7 +40,7 @@ function _likelihood_model()
         catalog;
         frequencies = [30.0, 60.0],
         num_redshift_nodes = 6,
-        merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
+        merger_rate = (z, Λ) -> Λ.R₀,
         minimum_redshift = 0.05,
         maximum_redshift = 1.0
     )
@@ -114,7 +116,7 @@ end
 
     # InspiralBackground plugs directly into DiagonalGaussianLikelihood.
     inspiral = InspiralBackground(
-        (redshift, Λ) -> fill(Λ.R₀, length(redshift));
+        (z, Λ) -> Λ.R₀;
         frequencies,
         minimum_redshift = 0.0,
         maximum_redshift = 1.0,
@@ -126,6 +128,17 @@ end
         inspiral, _DETECTORS, frequencies, signal; observation_time = 1.0
     )
     @test isfinite(log_likelihood(inspiral_lik, _Λ))
+    # A dense likelihood needs an intensity second moment, which only a CatalogModel has.
+    @test_throws MethodError DenseGaussianLikelihood(
+        inspiral, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0
+    )
+    # A forward pass scores identically to a direct evaluation, and carries the catalog's
+    # derived quantities only when the model has them.
+    @test log_likelihood(diagonal, forward(diagonal, _Λ)) ≈ log_likelihood(diagonal, _Λ)
+    @test log_likelihood(dense, forward(dense, _Λ)) ≈ log_likelihood(dense, _Λ)
+    @test forward(diagonal, _Λ).intensity_second_moment === nothing
+    @test keys(forward(dense, _Λ).derived) == (:total_merger_rate, :importance_relative_ess)
+    @test forward(inspiral_lik, _Λ).derived == (;)
 
     @test_throws ArgumentError DiagonalGaussianLikelihood(
         model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
@@ -151,10 +164,10 @@ function _reweighted_model()
         catalog;
         frequencies = [30.0, 60.0],
         num_redshift_nodes = 6,
-        merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
+        merger_rate = (z, Λ) -> Λ.R₀,
         minimum_redshift = 0.05,
         maximum_redshift = 1.0,
-        reweighting = Reweighting(log_prob)
+        weighting = Reweighting(log_prob)
     )
 end
 

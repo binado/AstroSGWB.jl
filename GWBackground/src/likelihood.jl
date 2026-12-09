@@ -1,7 +1,10 @@
 # Gaussian likelihoods of detector-pair cross powers.
 # Observation time is in years at this boundary.
 
-"""Abstract supertype for Gaussian pair cross-power likelihoods."""
+"""
+Abstract supertype for Gaussian pair cross-power likelihoods. A subtype stores its
+background model and pair data, exposed through `_model` and `_layout`.
+"""
 abstract type AbstractGaussianLikelihood end
 
 """Pair cross powers `Y[pair, frequency]` and the normalized overlaps that predict them."""
@@ -70,13 +73,13 @@ end
 Gaussian likelihood of pair cross powers with detector noise only. `observed`
 has shape `(npair, nfreq)` in [`detector_pairs`](@ref) order. `observation_time` is in years.
 """
-struct DiagonalGaussianLikelihood{M} <: AbstractGaussianLikelihood
+struct DiagonalGaussianLikelihood{M <: AbstractBackgroundModel} <: AbstractGaussianLikelihood
     model::M
     layout::_PairLayout
 end
 
 function DiagonalGaussianLikelihood(
-        model,
+        model::AbstractBackgroundModel,
         network::Network,
         frequencies,
         observed;
@@ -91,15 +94,15 @@ end
     DenseGaussianLikelihood(model, network, frequencies, observed, sky; observation_time)
 
 The diagonal likelihood plus the intensity second moment contracted with the
-generalized overlap of `sky`.
+generalized overlap of `sky`. Only a [`CatalogModel`](@ref) has an intensity second moment.
 """
-struct DenseGaussianLikelihood{M} <: AbstractGaussianLikelihood
+struct DenseGaussianLikelihood{M <: CatalogModel} <: AbstractGaussianLikelihood
     model::M
     layout::_PairLayout
     generalized_overlap::Array{Float64, 4}
     function DenseGaussianLikelihood(
             model::M, layout::_PairLayout, generalized_overlap::Array{Float64, 4}
-        ) where {M}
+        ) where {M <: CatalogModel}
         npair, nfreq = size(layout.observed)
         size(generalized_overlap) == (npair, nfreq, npair, nfreq) ||
             throw(
@@ -113,7 +116,7 @@ struct DenseGaussianLikelihood{M} <: AbstractGaussianLikelihood
 end
 
 function DenseGaussianLikelihood(
-        model,
+        model::CatalogModel,
         network::Network,
         frequencies,
         observed,
@@ -125,9 +128,30 @@ function DenseGaussianLikelihood(
     return DenseGaussianLikelihood(model, layout, overlap)
 end
 
+_model(likelihood::Union{DiagonalGaussianLikelihood, DenseGaussianLikelihood}) =
+    likelihood.model
+_layout(likelihood::Union{DiagonalGaussianLikelihood, DenseGaussianLikelihood}) =
+    likelihood.layout
+
 """Expected pair cross powers `γ_ab(f) S_h(f)`, shape `(npair, nfreq)`."""
 function mean_cross_power(likelihood::AbstractGaussianLikelihood, Λ::NamedTuple)
-    return _mean_cross_power(likelihood.layout, spectral_density(likelihood.model, Λ))
+    return _mean_cross_power(_layout(likelihood), spectral_density(_model(likelihood), Λ))
+end
+
+"""
+    forward(likelihood, Λ; strict = true) -> ForwardPass
+
+Evaluate the likelihood's model at `Λ`, computing exactly what this likelihood scores (the
+intensity second moment only for a dense likelihood) plus the model's derived quantities.
+`strict = false` lets NaN or `+Inf` importance weights propagate into the score instead of
+throwing, so a sampler can reject the point. Score the result with
+[`log_likelihood`](@ref)`(likelihood, pass)`.
+"""
+function forward(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple; strict::Bool = true)
+    return _forward(likelihood.model, Λ, Val(false); strict)
+end
+function forward(likelihood::DenseGaussianLikelihood, Λ::NamedTuple; strict::Bool = true)
+    return _forward(likelihood.model, Λ, Val(true); strict)
 end
 
 """Covariance of the flattened pair data. The diagonal likelihood ignores `Λ`."""
@@ -192,7 +216,7 @@ function _diagonal_log_likelihood_from_mean(
     return log_norm - 0.5 * chi2
 end
 
-function _diagonal_log_likelihood_from_spectrum(
+function _diagonal_log_likelihood(
         likelihood::DiagonalGaussianLikelihood,
         spectral_density::AbstractVector{<:Real}
     )
@@ -203,7 +227,7 @@ function _diagonal_log_likelihood_from_spectrum(
     )
 end
 
-function _dense_log_likelihood_from_moments(
+function _dense_log_likelihood(
         likelihood::DenseGaussianLikelihood,
         spectral_density::AbstractVector{<:Real},
         moment::AbstractMatrix{<:Real}
@@ -214,18 +238,34 @@ function _dense_log_likelihood_from_moments(
     return _log_density(mean, observed, cov)
 end
 
-"""Gaussian log likelihood of the stored pair data."""
+"""
+    log_likelihood(likelihood, Λ::NamedTuple)
+    log_likelihood(likelihood, pass::ForwardPass)
+
+Gaussian log likelihood of the stored pair data, at a hyperparameter point or for a
+[`forward`](@ref) pass already evaluated on this likelihood.
+"""
 function log_likelihood(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple)
-    return _diagonal_log_likelihood_from_spectrum(
-        likelihood, spectral_density(likelihood.model, Λ)
-    )
+    return _diagonal_log_likelihood(likelihood, spectral_density(likelihood.model, Λ))
 end
 
 function log_likelihood(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
-    return _dense_log_likelihood_from_moments(
+    return _dense_log_likelihood(
         likelihood,
         spectral_density(likelihood.model, Λ),
         intensity_second_moment(likelihood.model, Λ)
+    )
+end
+
+function log_likelihood(likelihood::DiagonalGaussianLikelihood, pass::ForwardPass)
+    return _diagonal_log_likelihood(likelihood, pass.spectral_density)
+end
+
+function log_likelihood(
+        likelihood::DenseGaussianLikelihood, pass::ForwardPass{<:Any, <:AbstractMatrix}
+    )
+    return _dense_log_likelihood(
+        likelihood, pass.spectral_density, pass.intensity_second_moment
     )
 end
 
