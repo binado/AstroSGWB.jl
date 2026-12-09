@@ -15,14 +15,11 @@ block may re-run.
 
 `samples` is a NamedTuple whose keys are the source-parameter column names (e.g.
 `:mass_1_source`, `:redshift`, `:inclination`, ...). `polarization_power` has shape
-`(nfreq, nsamples)` -- column-major friendly for the importance-sampling hot loop,
-and the orientation HDF5.jl reads the on-disk `(nsamples, nfreq)` C-order
-polarization datasets into without a transpose.
+`(nfreq, nsamples)`, column-major friendly for the importance-sampling hot loop.
 
-`frequencies` comes from the file rather than being derived from
-`(duration, sampling_frequency)` scalars. Band selection is the caller's job:
-slice `frequencies` and the rows of `polarization_power` before calling an inference model.
-Built by [`load_catalog`](@ref) from a `waveform_catalog` v1 file.
+Band selection is the caller's job: slice `frequencies` and the rows of
+`polarization_power` before calling an inference model. This struct is in-memory.
+There is no `waveform_catalog` v1 reader.
 """
 struct SGWBCatalog{S <: NamedTuple}
     frequencies::Vector{Float64}

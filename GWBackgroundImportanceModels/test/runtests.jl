@@ -45,7 +45,7 @@ const SAMPLES = (
     luminosity_distance = [430.0, 880.0]
 )
 
-function prepared(samples = SAMPLES; C = LambdaCDM, P = ModifiedPropagation,
+function prepared(samples = SAMPLES; C = FlatLCDM, P = ModifiedPropagation,
         fiducials = FIDUCIALS, z_grid = DEFAULT_Z_GRID)
     return prepare_bns_madau_dickinson_model(samples, fiducials, C, P; z_grid)
 end
@@ -63,7 +63,7 @@ end
 
 @testset "preparation caches and fixed-fixture parity" begin
     model = prepared()
-    @test model isa BNSMadauDickinsonImportanceModel{LambdaCDM, ModifiedPropagation}
+    @test model isa BNSMadauDickinsonImportanceModel{FlatLCDM, ModifiedPropagation}
     @test model.z_grid isa Vector{Float64}
     @test model.proposal_log_pdf isa Vector{Float64}
     @test length(model.z_grid) == length(DEFAULT_Z_GRID)
@@ -104,14 +104,14 @@ end
     # Λ == fiducials the target density is bit-identical to the cached proposal density.
     # If these ever diverge, every posterior silently acquires a per-sample offset.
     @test GWBackgroundImportanceModels._bns_grid_terms(
-        LambdaCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift).log_p ==
+        FlatLCDM, FIDUCIALS, model.z_grid, SAMPLES.redshift).log_p ==
           model.proposal_log_pdf
 
     # The full weight expression vanishes when `d_L_fid` is built through the *same* grid
     # path the hot path uses, so nothing is left but exact cancellation.
     z = SAMPLES.redshift
     d_l_grid = LinearInterpolation(
-        distance_and_volume_grid(cosmology(LambdaCDM, FIDUCIALS),
+        distance_and_volume_grid(cosmology(FlatLCDM, FIDUCIALS),
             model.z_grid).luminosity_distance,
         model.z_grid
     )(z)
@@ -336,8 +336,8 @@ end
     # propagation may spoil the factorization, so both are exercised away from their GR /
     # ΛCDM values.
     for (C, P, base) in (
-        (LambdaCDM, ModifiedPropagation, FIDUCIALS),
-        (W0CDM, ModifiedPropagation, merge(FIDUCIALS, (w0 = -0.8, Ξ₀ = 1.4, Ξₙ = 0.7)))
+        (FlatLCDM, ModifiedPropagation, FIDUCIALS),
+        (FlatWCDM, ModifiedPropagation, merge(FIDUCIALS, (w0 = -0.8, Ξ₀ = 1.4, Ξₙ = 0.7)))
     )
         model = prepared(; C, P, fiducials = base)
         for (name, amplitude_fn) in ((:H0, amplitude_H0), (:R₀, amplitude_R₀))

@@ -1,7 +1,7 @@
 # Example MCMC run config for scripts/run_mcmc.jl.
 # Copy this file per experiment; the runner never edits notebooks/mcmc.jl.
 # Cosmology family and importance adapter are fixed in the script
-# (LambdaCDM + ModifiedPropagation + BNSMadauDickinsonImportanceModel).
+# (FlatLCDM + ModifiedPropagation + BNSMadauDickinsonImportanceModel).
 
 version = 3
 

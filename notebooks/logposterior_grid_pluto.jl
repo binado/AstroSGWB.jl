@@ -34,11 +34,10 @@ begin
     using GWBackground:
                         Detector,
                         effective_psd,
-                        load_catalog,
                         average_mode,
                         AnalyticInclination,
                         CatalogInclination,
-                        W0CDM
+                        FlatWCDM
     using GWBackgroundInference: gwbackground_importance_turing_model, forward_model
     using GWBackgroundImportanceModels:
                                         prepare_bns_madau_dickinson_model,
@@ -121,12 +120,13 @@ end
 # ╔═╡ bc7d6e5f-8a9b-4c0d-8e1f-3a4b5c6d7e8f
 begin
     @info "loading catalog" catalog_path detectors = join((d.name for d in detectors), ",")
-    catalog = load_catalog(catalog_path)
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    catalog = nothing
     # Derived from the catalog's `inclination` column; override with an explicit
     # `AnalyticInclination()` / `CatalogInclination()` if needed.
     resolved_average_mode = average_mode(catalog)
     @info "average mode" mode = string(resolved_average_mode)
-    C = W0CDM
+    C = FlatWCDM
     P = ModifiedPropagation
     samples = catalog.samples
 

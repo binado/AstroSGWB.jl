@@ -5,12 +5,10 @@ Astrophysical stochastic gravitational-wave background modeling: importance
 sampling, redshift grids, and spectral-density forward models. Turing model construction lives in the
 `GWBackgroundInference` package (see the `GWBackgroundInference/` directory in the repository).
 
-The primary inference artifact is a **`waveform_catalog` v1 HDF5 file**, read by
-[`load_catalog`](@ref) into an [`SGWBCatalog`](@ref): per-sample source parameters,
-the shared frequency axis and in-band mask, and a `(nfreq, nsamples)` per-sample
-polarization-power matrix `|h_+|² + |h_×|²` reduced from the stored complex polarizations.
-Format IO lives in `PlusCross.jl`, so the same file is consumed unchanged by the
-Python `astrogwb` package.
+An [`SGWBCatalog`](@ref) is an in-memory carrier of per-sample source parameters,
+the shared frequency axis, and a `(nfreq, nsamples)` polarization-power matrix
+`|h_+|² + |h_×|²`. PlusCross `waveform_catalog` v1 files are not read. New catalogs
+will be `ReferenceCatalog`s built from `FrequencyDomainWaveforms`.
 
 As loaded the polarization-power matrix is referenced to the **electromagnetic** luminosity distance
 (before the fiducial `(D_L/D_gw)²` factor). Call
@@ -41,8 +39,9 @@ module GWBackground
 using GWDistributions
 using BackgroundCosmology
 
+include("constants.jl")
+include("frequency.jl")
 include("catalog/catalog.jl")
-include("catalog/io.jl")
 include("samples.jl")
 include("detector/psd.jl")
 include("detector/detector.jl")
@@ -57,7 +56,6 @@ export redshift
 
 # Catalog I/O
 export SGWBCatalog,
-       load_catalog,
        average_mode
 
 # Detector network (ORF / PSD effective strain PSD and per-bin Gaussian scales)
@@ -70,18 +68,20 @@ export Detector,
        gaussian_bin_scale,
        frequency_bin_width
 
-# Cosmology
-export E,
-       LambdaCDM,
-       W0CDM,
-       W0WaCDM,
-       dark_energy_eos,
-       de_density_ratio,
+# Cosmology. Names and `(c, z)` argument order are BackgroundCosmology.jl's.
+# `distance_and_volume_grid` still returns all-sky `differential_comoving_volume`.
+export AbstractCosmology,
+       FlatLCDM,
+       FlatWCDM,
+       FlatW0WaCDM,
+       E,
+       w,
        cosmology,
-       comoving_distance,
+       comoving_radial_distance,
+       comoving_volume_element,
        luminosity_distance,
-       differential_comoving_volume,
        distance_and_volume_grid,
+       hubble_distance,
        hubble_constant_si,
        H0,
        Ωm
@@ -112,7 +112,28 @@ export spectral_density,
        inner_product,
        spectral_snr_squared,
        spectral_snr,
-       Ωgw
+       per_bin_snr_squared,
+       per_log_bin_snr_squared,
+       Ωgw,
+       characteristic_strain,
+       characteristic_noise
+
+# Constants and frequency grids
+export SPEED_OF_LIGHT,
+       GRAVITATIONAL_CONSTANT,
+       SOLAR_MASS,
+       SOLAR_MASS_IN_SECONDS,
+       PARSEC,
+       MEGAPARSEC,
+       SECONDS_PER_YEAR,
+       ISCO_ALPHA,
+       INCLINATION_MEAN,
+       INCLINATION_RAW_SECOND_MOMENT,
+       AbstractFrequencySpacing,
+       LinearSpacing,
+       LogSpacing,
+       frequency_grid,
+       bin_widths
 
 # Time conversions
 export JULIAN_YEAR_SEC,

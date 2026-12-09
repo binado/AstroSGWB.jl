@@ -41,10 +41,6 @@ jobs:
       # create_app (intended for `just build`, not CI). Pkg.test() is enough here.
       - uses: julia-actions/julia-runtest@v1
         with:
-          project: BackgroundCosmology
-          coverage: false
-      - uses: julia-actions/julia-runtest@v1
-        with:
           project: GWBackground
           coverage: false
       - uses: julia-actions/julia-runtest@v1

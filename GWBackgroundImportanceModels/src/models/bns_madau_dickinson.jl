@@ -141,6 +141,16 @@ function prepare_bns_madau_dickinson_model(
 ) where {C <: AbstractCosmology, P <: AbstractPropagation}
     z = samples.redshift
     zg = collect(Float64, z_grid)
+    # BackgroundCosmology.distance_and_volume_grid does not check its grid.
+    # The BNS adapter still rejects a grid that is empty, negative, or not
+    # strictly increasing, which is the precondition that package documents.
+    isempty(zg) && throw(ArgumentError("redshift grid must contain at least one node"))
+    zg[1] >= 0 || throw(ArgumentError(
+        "redshift grid must be non-negative; got $(zg[1])"))
+    for i in 2:length(zg)
+        zg[i] > zg[i - 1] || throw(ArgumentError(
+            "redshift grid must be strictly increasing"))
+    end
 
     # DataInterpolations throws outside the grid. Report this as a model-setup error
     # before preparing proposal values. `all` on an empty collection is `true`, so

@@ -1,5 +1,5 @@
 [workspace]
-projects = ["BackgroundCosmology", "GWBackground", "GWBackgroundInference", "GWBackgroundImportanceModels", "GWDistributions", "notebooks"]
+projects = ["GWBackground", "GWBackgroundInference", "GWBackgroundImportanceModels", "GWDistributions", "notebooks"]
 
 [deps]
 GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
@@ -20,4 +20,5 @@ GWBackground = {path = "GWBackground"}
 GWBackgroundInference = {path = "GWBackgroundInference"}
 GWBackgroundImportanceModels = {path = "GWBackgroundImportanceModels"}
 GWDistributions = {path = "GWDistributions"}
-BackgroundCosmology = {path = "BackgroundCosmology"}
+# Same UUID as the removed in-repo copy. Tracks the upstream default branch.
+BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl"}

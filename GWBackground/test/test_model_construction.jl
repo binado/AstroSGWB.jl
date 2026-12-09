@@ -6,12 +6,26 @@ using GWBackgroundImportanceModels: ModifiedPropagation, propagation
     base = (H0 = 67.0, Ωm = 0.3, Ξ₀ = 1.0, Ξₙ = 0.0, γ = 2.7, κ = 5.7, zpeak = 2.0)
     P = ModifiedPropagation
 
-    @test cosmology(LambdaCDM, base) isa LambdaCDM
+    @test cosmology(FlatLCDM, base) isa FlatLCDM
     @test propagation(P, base) isa ModifiedPropagation
 
     Λ_w0 = (; base..., w0 = -0.9)
-    @test cosmology(W0CDM, Λ_w0) isa W0CDM
+    @test cosmology(FlatWCDM, Λ_w0) isa FlatWCDM
 
     Λ_cpl = (; base..., w0 = -0.9, wa = 0.2)
-    @test cosmology(W0WaCDM, Λ_cpl) isa W0WaCDM
+    @test cosmology(FlatW0WaCDM, Λ_cpl) isa FlatW0WaCDM
+
+    # Argument order is `(c, z)`, matching BackgroundCosmology.jl.
+    c = cosmology(FlatLCDM, base)
+    @test E(c, 0.0) ≈ 1.0
+    @test w(c, 1.0) ≈ -1.0
+    @test w(cosmology(FlatWCDM, Λ_w0), 1.0) ≈ -0.9
+    z = [0.0, 0.5, 1.0, 2.0]
+    d_L = luminosity_distance.(Ref(c), z)
+    @test d_L[1] ≈ 0.0 atol = 1e-8
+    @test issorted(d_L)
+    grid = distance_and_volume_grid(c, z)
+    @test grid.comoving_distance[1] ≈ 0.0 atol = 1e-8
+    @test all(grid.differential_comoving_volume[2:end] .> 0)
+    @test grid.luminosity_distance ≈ d_L rtol = 1e-6
 end

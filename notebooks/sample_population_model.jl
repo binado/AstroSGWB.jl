@@ -10,15 +10,15 @@ begin
     Pkg.activate(@__DIR__)
     Pkg.instantiate()
     using GWBackground:
-                     DEFAULT_Z_GRID,
-                     LambdaCDM,
-                     cosmology,
-                     OrderedUniformSourceMassPair,
-                     AlignedSpinChiSimple,
-                     MadauDickinsonSourceFrame,
-                     RedshiftInterpolatedDistribution,
-                     distance_and_volume_grid,
-                     luminosity_distance
+                        DEFAULT_Z_GRID,
+                        FlatLCDM,
+                        cosmology,
+                        OrderedUniformSourceMassPair,
+                        AlignedSpinChiSimple,
+                        MadauDickinsonSourceFrame,
+                        RedshiftInterpolatedDistribution,
+                        distance_and_volume_grid,
+                        luminosity_distance
     using BackgroundCosmology: AbstractCosmology
     using GWDistributions: DefaultBBHMassPair
     using Distributions: Uniform, product_distribution, ProductNamedTupleDistribution
@@ -54,7 +54,7 @@ begin
     source_model = :BBH
 
     # Cosmology family used to build the detector-frame redshift prior.
-    C = LambdaCDM
+    C = FlatLCDM
 
     # Per-parameter Makie x-axis scale; absent keys default to `identity`.
     xscales = (luminosity_distance = log10,)
@@ -211,7 +211,7 @@ begin
             mass_1_source = cols.mass[1, :],
             mass_2_source = cols.mass[2, :],
             redshift = redshift,
-            luminosity_distance = luminosity_distance.(redshift, Ref(cosmo)),
+            luminosity_distance = luminosity_distance.(Ref(cosmo), redshift),
             χ₁ = cols.χ₁,
             χ₂ = cols.χ₂,
             Λ₁ = cols.Λ₁,
@@ -224,7 +224,7 @@ begin
             mass_1_source = cols.mass[1, :],
             mass_2_source = cols.mass[2, :],
             redshift = redshift,
-            luminosity_distance = luminosity_distance.(redshift, Ref(cosmo)),
+            luminosity_distance = luminosity_distance.(Ref(cosmo), redshift),
             χ₁ = cols.χ₁,
             χ₂ = cols.χ₂
         )

@@ -14,12 +14,11 @@ const _REPO_ROOT = normpath(joinpath(@__DIR__, ".."))
 
 using GWBackground
 using GWBackground:
-                    load_catalog,
                     average_mode,
                     AnalyticInclination,
                     CatalogInclination,
                     effective_psd,
-                    LambdaCDM,
+                    FlatLCDM,
                     Detector
 using GWBackgroundImportanceModels:
                                     prepare_bns_madau_dickinson_model,
@@ -58,7 +57,7 @@ using Dates: now, format
 
 # Fixed model selection (see notebooks/mcmc.jl): background cosmology `C` and GW
 # propagation `P` are orthogonal axes.
-const C = LambdaCDM
+const C = FlatLCDM
 const P = ModifiedPropagation
 
 # Inclination-averaging convention of the catalog. `nothing` derives it from the
@@ -243,7 +242,8 @@ function run_mcmc(config_file::String)
     Random.seed!(cfg.seed)
 
     @info "loading catalog" catalog_path detectors=join((d.name for d in detectors), ",")
-    catalog = load_catalog(catalog_path)
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    catalog = nothing
     resolved_average_mode = AVERAGE_MODE === nothing ? average_mode(catalog) : AVERAGE_MODE
     @info "average mode" mode=string(resolved_average_mode) derived=(AVERAGE_MODE===nothing) has_inclination_column=haskey(
         catalog.samples, :inclination)

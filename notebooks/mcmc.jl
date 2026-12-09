@@ -137,7 +137,7 @@ begin
 
     # Defining cosmology and propagation. Background expansion `C` and GW propagation `P`
     # are orthogonal axes (use `GR` for standard propagation).
-    C = LambdaCDM
+    C = FlatLCDM
     P = ModifiedPropagation
 
     nchains = sampler.nchains > 0 ? sampler.nchains : num_threads
@@ -150,7 +150,8 @@ begin
     end
 
     @info "loading catalog" catalog_path detectors = join((d.name for d in detectors), ",")
-    catalog = load_catalog(catalog_path)
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    catalog = nothing
 
     # Inclination-averaging convention derived from the catalog's `inclination`
     # column: all-zero means face-on waveforms (analytic 2/5 average), anything
@@ -482,11 +483,10 @@ begin
     using GWBackground:
                         Detector,
                         effective_psd,
-                        load_catalog,
                         average_mode,
                         AnalyticInclination,
                         CatalogInclination,
-                        LambdaCDM,
+                        FlatLCDM,
                         spectral_density,
                         year_to_second,
                         Ωgw

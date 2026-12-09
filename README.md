@@ -12,8 +12,8 @@ The root repository is organized as a monorepo comprised of different small pack
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
 | [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Canonical concrete importance adapters, including the BNS Madau–Dickinson model used by production workflows |
 | [`GWDistributions/`](GWDistributions/) | Shared population-distribution building blocks ([README](GWDistributions/README.md)); standalone — installable from this repo with `subdir` |
-| [`BackgroundCosmology/`](BackgroundCosmology/) | FLRW cosmology kernels: distances and volume grids ([README](BackgroundCosmology/README.md)); standalone — installable from this repo with `subdir` |
-| [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, `load_catalog`, NUTS sampling, diagnostics. |
+| [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
+| [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
 | [`config/`](config/) | TOML for developer scripts and headless MCMC runs (e.g. [`config/mcmc/example.toml`](config/mcmc/example.toml)). |
 | [`scripts/`](scripts/) | Developer utilities (profiling, chain tools, benchmarks) and [`scripts/run_mcmc.jl`](scripts/run_mcmc.jl) for config-driven cluster runs. |
 
@@ -35,22 +35,22 @@ Run tests:
 ```bash
 just test
 # or, per package
-julia --project=BackgroundCosmology -e 'using Pkg; Pkg.test()'
 julia --project=GWBackground -e 'using Pkg; Pkg.test()'
 julia --project=GWBackgroundInference -e 'using Pkg; Pkg.test()'
 julia --project=GWBackgroundImportanceModels -e 'using Pkg; Pkg.test()'
 julia --project=GWDistributions -e 'using Pkg; Pkg.test()'
 ```
 
-`BackgroundCosmology` and `GWDistributions` are self-contained: copying either package directory
-out of the workspace and running `Pkg.test()` there resolves registered dependencies only, with
-no path or workspace-only dependencies.
+`GWDistributions` is self-contained: copying that package directory out of the workspace and
+running `Pkg.test()` there resolves registered dependencies only. Cosmology is the separate
+[BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) package (`FlatLCDM`,
+`E(c, z)`, `luminosity_distance(c, z)`).
 
 ## MCMC inference
 
 ### Data and model assembly
 
-1. Provide a waveform **catalog** HDF5 file (`catalog.h5`) at the repo root or set `catalog_path` in the notebook. Catalogs store per-sample intrinsic parameters and a `(nfreq, nsamples)` polarization-power matrix `|h₊|² + |h×|²` (before fiducial `(D_L/D_gw)²` scaling). Use [`GWBackground.load_catalog`](GWBackground/src/catalog/io.jl) / [`GWBackground.save_catalog`](GWBackground/src/catalog/io.jl).
+1. Provide an in-memory [`SGWBCatalog`](GWBackground/src/catalog/catalog.jl): per-sample intrinsic parameters and a `(nfreq, nsamples)` polarization-power matrix `|h₊|² + |h×|²` (before fiducial `(D_L/D_gw)²` scaling). PlusCross `waveform_catalog` v1 files are not read. `ReferenceCatalog` generation is a later phase; the notebooks currently stop at that boundary.
 2. Select an importance adapter. The built-in BNS Madau–Dickinson path is
    `GWBackgroundImportanceModels.BNSMadauDickinsonImportanceModel`; custom caller-owned
    adapters remain supported through the same callable inference contract.
@@ -63,7 +63,7 @@ no path or workspace-only dependencies.
    effective PSD separately with `effective_psd(frequencies, detectors)`.
 6. Synthesize `observed` at the fiducials with `GWBackgroundInference.forward_model(model, polarization_power, samples, fiducials).spectral_density` when there is no external spectrum to fit, so the modified-propagation factors `Ξ(z)` are applied consistently; construct the Turing model directly with `GWBackgroundInference.gwbackground_importance_turing_model(model, polarization_power, samples, prior, observed, frequencies, effective_psd, observation_time, average_mode, track)` — the prior declares all hyperparameter names, and fixing one is conditioning, e.g. `model | (; R₀ = fiducials.R₀)` — sample with Turing NUTS, and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
 
-Waveform generation is not part of the Julia packages; see [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) for a standalone Python accumulator (legacy layout).
+New waveform catalogs will use `FrequencyDomainWaveforms` from [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) is a legacy Python accumulator and is not the catalog path.
 
 ### Launch Pluto MCMC
 
@@ -81,7 +81,7 @@ Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebo
 
 [`scripts/run_mcmc.jl`](scripts/run_mcmc.jl) mirrors the sampling cells of
 [`notebooks/mcmc.jl`](notebooks/mcmc.jl) but reads run-specific settings from a TOML file.
-The cosmology family (`W0CDM`), GW propagation family (`ModifiedPropagation`), built-in
+The cosmology family (`FlatWCDM`), GW propagation family (`ModifiedPropagation`), built-in
 BNS Madau–Dickinson adapter, and hyperprior bounds are fixed in the script.
 
 **One-time setup** (separate Julia project at [`scripts/run/`](scripts/run/)):

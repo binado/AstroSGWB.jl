@@ -203,7 +203,7 @@ Dimensionless gravitational-wave energy density per logarithmic frequency,
 where ``S_h(f)`` is the strain spectral density (same units as [`spectral_density`](@ref) on polarization power)
 and ``H_0`` is the Hubble constant in **s⁻¹**.
 
-``H_0`` is passed in **km/s/Mpc** (matching hyperparameter `H0` and [`LambdaCDM`](@ref).`H0`)
+``H_0`` is passed in **km/s/Mpc** (matching hyperparameter `H0` and [`FlatLCDM`](@ref).`H0`)
 and converted internally via [`BackgroundCosmology.hubble_constant_si`](@ref).
 
 `frequency` and `spectral_density` may be scalars or arrays; they broadcast together (e.g. same-length
@@ -213,4 +213,23 @@ function Ωgw(spectral_density, frequency, H0::Real)
     h0_si = BackgroundCosmology.hubble_constant_si(H0)
     pre = 4 * pi^2 / (3 * h0_si^2)
     return @. pre * frequency^3 * spectral_density
+end
+
+"""
+    characteristic_strain(spectral_density, frequency)
+
+``h_c(f) = \\sqrt{2 f S_h(f)}``.
+"""
+function characteristic_strain(spectral_density, frequency)
+    return @. sqrt(2 * frequency * spectral_density)
+end
+
+"""
+    characteristic_noise(noise, frequency, observation_time_sec)
+
+``h_n(f) = \\sqrt{2 f S_n(f)} / (2 T f)^{1/4}``, with `T` in seconds and `noise` the
+effective strain noise spectral density in Hz⁻¹.
+"""
+function characteristic_noise(noise, frequency, observation_time_sec::Real)
+    return @. sqrt(2 * frequency * noise) / (2 * observation_time_sec * frequency)^0.25
 end

@@ -6,8 +6,9 @@
 #
 # Optional: --seconds=2.0 --profile-samples=500 --alloc --profile-out=profile.dat --ad-backend=ForwardDiff
 #
-# The catalog is a mandatory real `catalog.h5`, loaded with `load_catalog` exactly
-# as the production notebooks do. Test fixtures are deliberately *not* supported:
+# PlusCross `catalog.h5` loading was removed (AstroSGWB.jl#79). This profiler still
+# expects an in-memory catalog with the production sample and frequency counts.
+# Test fixtures are deliberately *not* supported:
 # their tiny sample/frequency counts (e.g. 2 samples, 3 bins) make the fixed-cost
 # redshift-prior build dominate, which is wildly unrepresentative of production
 # runs (~10⁴ samples, ~10² bins) and produces misleading bottleneck rankings.
@@ -34,10 +35,9 @@ using GWBackground:
                     cosmology,
                     luminosity_distance,
                     distance_and_volume_grid,
-                    load_catalog,
                     average_mode,
                     effective_psd,
-                    LambdaCDM,
+                    FlatLCDM,
                     Detector
 using ADTypes: AutoForwardDiff, AutoEnzyme
 using BenchmarkTools
@@ -261,10 +261,11 @@ function _run(;
     t0 = time()
 
     @info "loading catalog" catalog_path detectors=join((d.name for d in detectors), ",")
-    catalog = load_catalog(catalog_path)
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    catalog = nothing
     resolved_average_mode = average_mode(catalog)
     @info "average mode" mode = string(resolved_average_mode)
-    C = LambdaCDM
+    C = FlatLCDM
     P = ModifiedPropagation
     # S2: the prior declares the hyperparameter names; there is no model to ask.
     order = keys(priors)
@@ -397,7 +398,7 @@ function _run(;
         logpdf($priors[k], $h[k]) for k in keys($priors))
     # Bare luminosity_distance broadcast — isolates per-sample distance work in
     # Catalog reconstruction and importance weighting.
-    suite["stage"]["lumdist"] = @benchmarkable luminosity_distance.($z_samples, $c0)
+    suite["stage"]["lumdist"] = @benchmarkable luminosity_distance.($c0, $z_samples)
 
     @info "tuning benchmark suite (evals/sample calibration)"
     tune!(suite)

@@ -1,14 +1,13 @@
 using GWBackground
 using GWBackground:
-                 Detector,
-                 PowerSpectralDensity,
-                 effective_psd,
-                 gaussian_bin_scale,
-                 frequency_bin_width,
-                 default_detector_data_dir,
-                 overlap_reduction_function,
-                 pairwise_overlap_reduction_function
-using HDF5
+                    Detector,
+                    PowerSpectralDensity,
+                    effective_psd,
+                    gaussian_bin_scale,
+                    frequency_bin_width,
+                    default_detector_data_dir,
+                    overlap_reduction_function,
+                    pairwise_overlap_reduction_function
 using NPZ
 using Test
 
@@ -84,7 +83,7 @@ end
 end
 
 @testset "parity observation reconstructs effective_psd from detectors" begin
-    if !@isdefined parity_catalog_dir
+    if !@isdefined parity_catalog
         include(joinpath(@__DIR__, "parity_test_cache.jl"))
     end
     d1 = Detector("H1")
@@ -97,7 +96,7 @@ end
 end
 
 @testset "parity observation is deterministic for the same paths and detectors" begin
-    if !@isdefined parity_catalog_dir
+    if !@isdefined parity_catalog
         include(joinpath(@__DIR__, "parity_test_cache.jl"))
     end
     dets = [Detector("H1"), Detector("L1")]

@@ -75,3 +75,35 @@ function spectral_snr(
         df
     ))
 end
+
+"""
+    per_bin_snr_squared(spectral_density, noise, observation_time_sec, Δf)
+
+Per-bin ``2 T \\Delta f\\, S_h^2 / S_n^2``. `noise` is the same quantity as
+[`effective_psd`](@ref) (``S_n`` or ``S_{\\mathrm{eff}}``, Hz⁻¹). `Δf` is a scalar or a
+vector from [`bin_widths`](@ref). Observation time is in seconds. Summing this on a
+uniform grid reproduces [`spectral_snr_squared`](@ref).
+"""
+function per_bin_snr_squared(
+        spectral_density::AbstractArray{<:Real},
+        noise::AbstractArray{<:Real},
+        observation_time_sec::Real,
+        Δf
+)
+    return @. 2 * observation_time_sec * Δf * spectral_density^2 / noise^2
+end
+
+"""
+    per_log_bin_snr_squared(spectral_density, noise, observation_time_sec, frequency)
+
+[`per_bin_snr_squared`](@ref) for one e-fold, ``\\Delta f = f``.
+"""
+function per_log_bin_snr_squared(
+        spectral_density::AbstractArray{<:Real},
+        noise::AbstractArray{<:Real},
+        observation_time_sec::Real,
+        frequency::AbstractArray{<:Real}
+)
+    return per_bin_snr_squared(
+        spectral_density, noise, observation_time_sec, frequency)
+end

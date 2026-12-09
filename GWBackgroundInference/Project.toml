@@ -26,9 +26,6 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 [targets]
 test = ["Test", "FlexiChains"]
 
-[sources]
-GWBackground = {path = "../GWBackground"}
-
 [compat]
 Distributions = "0.25.123"
 FlexiChains = "0.6"
