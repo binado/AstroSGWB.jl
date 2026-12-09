@@ -38,6 +38,7 @@ module GWBackground
 
 using Distributions
 using FastGaussQuadrature: gausslegendre
+using HDF5
 using LinearAlgebra
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
@@ -50,6 +51,7 @@ import BackgroundCosmology: luminosity_distance
 
 include("shims/gwdistributions.jl")
 include("populations/coba.jl")
+include("populations/io.jl")
 include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
@@ -65,6 +67,7 @@ include("detector/effective_psd.jl")
 include("detector/observation.jl")
 include("likelihood.jl")
 include("inspiral.jl")
+include("simulation.jl")
 include("spectral_density.jl")
 include("snr.jl")
 
@@ -93,7 +96,14 @@ export SGWBCatalog,
        cross_correlation_estimator,
        InspiralBackground,
        uniform_cumulative_mass_moment,
-       uniform_prior_mass_moments
+       uniform_prior_mass_moments,
+       BackgroundDraw,
+       project_background,
+       simulate_background,
+       write_background,
+       read_background,
+       read_population_file,
+       BACKGROUND_FORMAT_VERSION
 
 # Detector network. The overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
