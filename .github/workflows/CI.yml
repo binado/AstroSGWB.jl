@@ -47,7 +47,3 @@ jobs:
         with:
           project: GWBackgroundInference
           coverage: false
-      - uses: julia-actions/julia-runtest@v1
-        with:
-          project: GWBackgroundImportanceModels
-          coverage: false

@@ -2,7 +2,6 @@
 ADTypes = "47edcb42-4c32-4615-8424-f2b9edc5f35b"
 GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
 GWBackgroundInference = "17b6d0b6-80a1-4842-aa05-e7535ef3d247"
-GWBackgroundImportanceModels = "a94c092a-ff88-49c3-8bc8-0cc06a025c9e"
 AdvancedHMC = "0bf59076-c3b1-5ca4-86bd-e02cd72cde3d"
 FrequencyDomainWaveforms = "ebce0e49-e927-4bc6-bbb0-6e114e9e4884"
 GWDistributions = "04d2795f-0c6c-4919-9dae-19f280fe5e84"
@@ -29,7 +28,6 @@ BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl",
 
 [compat]
 ADTypes = "1"
-GWBackgroundImportanceModels = "0.1.0"
 CairoMakie = "0.15"
 BackgroundCosmology = "0.3"
 GWDistributions = "0.3"

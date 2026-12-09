@@ -12,7 +12,6 @@ The root repository is organized as a monorepo comprised of different small pack
 |------|------|
 | [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, Gaussian pair likelihoods, background simulation (re-exports cosmology helpers) |
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
-| [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Propagation helpers and the previous BNS Madau–Dickinson importance adapter |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl, pinned at the commit that closed [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). Not a workspace member. |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
@@ -28,7 +27,7 @@ cd GWBackground.jl
 julia --project=. -e 'using Pkg; Pkg.instantiate()'
 ```
 
-That resolves all workspace members, including `GWBackgroundImportanceModels`, and their
+That resolves all workspace members and their
 shared manifest.
 
 Run tests:
@@ -38,7 +37,6 @@ just test
 # or, per package
 julia --project=GWBackground -e 'using Pkg; Pkg.test()'
 julia --project=GWBackgroundInference -e 'using Pkg; Pkg.test()'
-julia --project=GWBackgroundImportanceModels -e 'using Pkg; Pkg.test()'
 ```
 
 Population distributions come from `packages/GWDistributions` in
@@ -56,8 +54,6 @@ Population distributions come from `packages/GWDistributions` in
 4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
 5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood` in a single forward pass for `CatalogModel` (recording `total_merger_rate` and `importance_relative_ess`).
 6. Sample with Turing NUTS and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
-
-The previous importance-sampling contract, `gwbackground_importance_turing_model` and `BNSMadauDickinsonImportanceModel`, is still in the tree.
 
 New waveform catalogs will use `FrequencyDomainWaveforms` from [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) is a legacy Python accumulator and is not the catalog path.
 

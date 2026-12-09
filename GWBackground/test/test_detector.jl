@@ -98,19 +98,6 @@ end
     @test all(isfinite, scale) && all(scale .> 0)
 end
 
-@testset "parity observation reconstructs effective_psd from detectors" begin
-    if !@isdefined parity_catalog
-        include(joinpath(@__DIR__, "parity_test_cache.jl"))
-    end
-    d1 = Detector("H1")
-    d2 = Detector("L1")
-    obs = parity_problem_context(:posterior_v2_minimal, [d1, d2])
-    @test length(obs.effective_psd) == length(obs.frequencies)
-    # Every bin handed to the likelihood is scored; the DC bin (f=0 Hz, possibly Inf
-    # PSD) is sliced off by the caller, so all bins here are finite.
-    @test all(isfinite, obs.effective_psd)
-end
-
 @testset "response tensors include elevation and tilt" begin
     flat = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.0, 0.0)
     tilted = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.2, -0.1)
@@ -210,14 +197,4 @@ end
         frequencies = f,
         observation_time = 1.0
     )
-end
-
-@testset "parity observation is deterministic for the same paths and detectors" begin
-    if !@isdefined parity_catalog
-        include(joinpath(@__DIR__, "parity_test_cache.jl"))
-    end
-    dets = [Detector("H1"), Detector("L1")]
-    obs1 = parity_problem_context(:posterior, dets)
-    obs2 = parity_problem_context(:posterior, dets)
-    @test obs1.effective_psd == obs2.effective_psd
 end
