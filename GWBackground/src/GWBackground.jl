@@ -64,6 +64,7 @@ include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
 include("likelihood.jl")
+include("inspiral.jl")
 include("spectral_density.jl")
 include("snr.jl")
 
@@ -89,7 +90,10 @@ export SGWBCatalog,
        amplitude_weights,
        amplitude_estimate,
        amplitude_variance,
-       cross_correlation_estimator
+       cross_correlation_estimator,
+       InspiralBackground,
+       uniform_cumulative_mass_moment,
+       uniform_prior_mass_moments
 
 # Detector network. The overlap comes from the response tensors, so elevation and
 # arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
