@@ -92,18 +92,3 @@ function per_bin_snr_squared(
 )
     return @. 2 * observation_time_sec * Δf * spectral_density^2 / noise^2
 end
-
-"""
-    per_log_bin_snr_squared(spectral_density, noise, observation_time_sec, frequency)
-
-[`per_bin_snr_squared`](@ref) for one e-fold, ``\\Delta f = f``.
-"""
-function per_log_bin_snr_squared(
-        spectral_density::AbstractArray{<:Real},
-        noise::AbstractArray{<:Real},
-        observation_time_sec::Real,
-        frequency::AbstractArray{<:Real}
-)
-    return per_bin_snr_squared(
-        spectral_density, noise, observation_time_sec, frequency)
-end

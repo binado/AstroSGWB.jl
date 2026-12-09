@@ -1,18 +1,24 @@
-"""How a frequency axis is spaced."""
+"""How a frequency axis is spaced. Add a spacing by defining `frequency_grid` on a subtype."""
 abstract type AbstractFrequencySpacing end
 
-"""Uniform spacing in frequency."""
+"""Uniform spacing in frequency. The default for [`frequency_grid`](@ref)."""
 struct LinearSpacing <: AbstractFrequencySpacing end
 
-"""Uniform spacing in `log(f)`."""
-struct LogSpacing <: AbstractFrequencySpacing end
-
 """
-    frequency_grid(spacing, minimum_frequency, maximum_frequency, n_frequencies) -> Vector{Float64}
+    frequency_grid([spacing], minimum_frequency, maximum_frequency, n_frequencies) -> Vector{Float64}
 
 `n_frequencies` points from `minimum_frequency` to `maximum_frequency` inclusive.
-[`LogSpacing`](@ref) requires `minimum_frequency > 0`.
+`spacing` defaults to [`LinearSpacing`](@ref).
 """
+function frequency_grid(
+        minimum_frequency::Real,
+        maximum_frequency::Real,
+        n_frequencies::Integer,
+        spacing::AbstractFrequencySpacing = LinearSpacing()
+)
+    return frequency_grid(spacing, minimum_frequency, maximum_frequency, n_frequencies)
+end
+
 function frequency_grid(
         ::LinearSpacing,
         minimum_frequency::Real,
@@ -22,20 +28,6 @@ function frequency_grid(
     _check_frequency_grid(minimum_frequency, maximum_frequency, n_frequencies)
     return collect(range(
         Float64(minimum_frequency), Float64(maximum_frequency); length = n_frequencies))
-end
-
-function frequency_grid(
-        ::LogSpacing,
-        minimum_frequency::Real,
-        maximum_frequency::Real,
-        n_frequencies::Integer
-)
-    minimum_frequency > 0 ||
-        throw(ArgumentError("log spacing requires minimum_frequency > 0"))
-    _check_frequency_grid(minimum_frequency, maximum_frequency, n_frequencies)
-    return exp.(range(
-        log(Float64(minimum_frequency)), log(Float64(maximum_frequency));
-        length = n_frequencies))
 end
 
 function _check_frequency_grid(minimum_frequency, maximum_frequency, n_frequencies)

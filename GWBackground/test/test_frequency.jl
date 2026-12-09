@@ -12,19 +12,14 @@ using GWBackground
 end
 
 @testset "frequency grids" begin
-    linear = frequency_grid(LinearSpacing(), 10.0, 50.0, 5)
+    linear = frequency_grid(10.0, 50.0, 5)
+    @test linear == frequency_grid(LinearSpacing(), 10.0, 50.0, 5)
     @test linear[1] == 10.0
     @test linear[end] == 50.0
     @test length(linear) == 5
     @test all(diff(linear) .≈ 10.0)
 
-    logf = frequency_grid(LogSpacing(), 10.0, 1000.0, 3)
-    @test logf[1] ≈ 10.0
-    @test logf[end] ≈ 1000.0
-    @test logf[2]^2 ≈ logf[1] * logf[3]
-
-    @test_throws ArgumentError frequency_grid(LogSpacing(), 0.0, 10.0, 4)
-    @test_throws ArgumentError frequency_grid(LinearSpacing(), 10.0, 10.0, 4)
+    @test_throws ArgumentError frequency_grid(10.0, 10.0, 4)
     @test_throws ArgumentError frequency_grid(LinearSpacing(), 1.0, 2.0, 1)
 end
 
@@ -61,6 +56,4 @@ end
     per_bin = per_bin_snr_squared(S, noise, T, Δf)
     @test sum(per_bin) ≈ spectral_snr_squared(S, noise, T, Δf)
     @test per_bin_snr_squared(S, noise, T, bin_widths(f)) ≈ per_bin
-    @test per_log_bin_snr_squared(S, noise, T, f) ≈
-          per_bin_snr_squared(S, noise, T, f)
 end

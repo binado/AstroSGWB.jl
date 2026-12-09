@@ -113,7 +113,6 @@ export spectral_density,
        spectral_snr_squared,
        spectral_snr,
        per_bin_snr_squared,
-       per_log_bin_snr_squared,
        Ωgw,
        characteristic_strain,
        characteristic_noise
@@ -131,7 +130,6 @@ export SPEED_OF_LIGHT,
        INCLINATION_RAW_SECOND_MOMENT,
        AbstractFrequencySpacing,
        LinearSpacing,
-       LogSpacing,
        frequency_grid,
        bin_widths
 
