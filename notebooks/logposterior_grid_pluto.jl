@@ -120,7 +120,7 @@ end
 # ╔═╡ bc7d6e5f-8a9b-4c0d-8e1f-3a4b5c6d7e8f
 begin
     @info "loading catalog" catalog_path detectors = join((d.name for d in detectors), ",")
-    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). The catalog workflow is notebooks/mcmc.jl: CatalogModel and gwbackground_turing_model.")
     catalog = nothing
     # Derived from the catalog's `inclination` column; override with an explicit
     # `AnalyticInclination()` / `CatalogInclination()` if needed.

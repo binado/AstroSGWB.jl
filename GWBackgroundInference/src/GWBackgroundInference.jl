@@ -58,6 +58,9 @@ include("InferenceImpl.jl")
 using .InferenceImpl:
                       forward_model,
                       gwbackground_importance_turing_model,
+                      gwbackground_turing_model,
+                      gwbackground_diagonal_marginal_turing_model,
+                      marginal_log_likelihood,
                       gwbackground_amplitude_marginalized_turing_model,
                       AmplitudeConditional,
                       quadrature_grid,
@@ -70,6 +73,9 @@ using .InferenceImpl:
 
 export forward_model,
        gwbackground_importance_turing_model,
+       gwbackground_turing_model,
+       gwbackground_diagonal_marginal_turing_model,
+       marginal_log_likelihood,
        gwbackground_amplitude_marginalized_turing_model,
        AmplitudeConditional,
        quadrature_grid,

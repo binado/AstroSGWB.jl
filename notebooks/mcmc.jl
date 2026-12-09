@@ -149,38 +149,40 @@ begin
         @warn "nchains differs from Base.Threads.nthreads()" nchains num_threads
     end
 
-    @info "loading catalog" catalog_path detectors = join((d.name for d in detectors), ",")
-    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
-    catalog = nothing
-
-    # Inclination-averaging convention derived from the catalog's `inclination`
-    # column: all-zero means face-on waveforms (analytic 2/5 average), anything
-    # else means the catalog already averages over ι. A catalog with no such
-    # column falls back to `AnalyticInclination()`. Replace with an explicit
-    # `AnalyticInclination()` / `CatalogInclination()` to override.
-    resolved_average_mode = average_mode(catalog)
-    @info "average mode" mode=string(resolved_average_mode) has_inclination_column=haskey(
-        catalog.samples, :inclination)
-
-    samples = catalog.samples
-
-    # Re-reference the stored EM-distance polarization power to the fiducial GW distance, matching the
-    # `+2 log Ξ_fid` term the prepared model's log-weights carry. No-op under Ξ₀ = 1.
-    # The out-of-place form is deliberate: Pluto re-runs cells reactively and the
-    # correction is not idempotent, so mutating `catalog.polarization_power` here would compound to
-    # Ξ⁻⁴, Ξ⁻⁶, ... on every re-execution. Downstream cells use `polarization_power`, not
-    # `catalog.polarization_power`.
-    polarization_power = apply_gw_distance_correction(
-        catalog.polarization_power, catalog.samples.redshift, propagation(P, fiducials))
-
-    # Band selection is the caller's job: restrict to the analysis band before
-    # computing the effective PSD, so every bin handed to the model is scored.
-    band = (catalog.frequencies .>= minimum_frequency) .&
-           (catalog.frequencies .<= maximum_frequency)
-    polarization_power = polarization_power[band, :]
-    frequencies = catalog.frequencies[band]
-
-    model = prepare_bns_madau_dickinson_model(samples, fiducials, C, P)
+    @info "building reference catalog" detectors = join((d.name for d in detectors), ",")
+    # Face-on intensities on a linear grid. Replace `intensity` with
+    # `polarization_power` from a FrequencyDomainWaveforms generator for a real catalog.
+    frequencies = range(20.0; step = 4.0, length = 16)
+    reference_redshift = 0.05
+    reference = ReferenceCatalog(;
+        frequencies,
+        intensity = fill(1.0e-46, length(frequencies), 2),
+        intrinsic = (mass_1 = [1.4, 1.4], mass_2 = [1.2, 1.3]),
+        proposal_log_prob = zeros(2),
+        reference_redshift,
+        reference_distance = luminosity_distance(
+            FlatLCDM(fiducials.H0, fiducials.Ωm), reference_redshift)
+    )
+    model = CatalogModel(
+        reference;
+        frequencies,
+        num_redshift_nodes = 16,
+        merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
+        minimum_redshift = reference_redshift,
+        maximum_redshift = 4.0,
+        target_matches_proposal = true
+    )
+    samples = (redshift = [reference_redshift, 0.2],)
+    polarization_power = reference.intensity
+    resolved_average_mode = AnalyticInclination()
+    signal = let
+        provisional = DiagonalGaussianLikelihood(
+            model, detectors, frequencies, zeros(3, length(frequencies));
+            observation_time)
+        mean_cross_power(provisional, fiducials)
+    end
+    pair_likelihood = DiagonalGaussianLikelihood(
+        model, detectors, frequencies, signal; observation_time)
     eff_psd = effective_psd(frequencies, detectors)
     # S2: the prior declares the hyperparameter names; there is no model to ask.
     order = keys(hyperprior_dists)
@@ -258,10 +260,8 @@ In the cells below, we plot ``\Omega_{\mathrm{GW}}(f)`` as a function of the fre
 """
 
 # ╔═╡ d4e5f6a7-b8c9-4d0e-1f2a-3b4c5d6e7f8a
-function plot_fiducial_omega_gw(
-        model, polarization_power, samples, fiducials, frequencies, eff_psd, observation_time)
-    forward = forward_model(model, polarization_power, samples, fiducials)
-    rate0, Sh0 = forward.rate, forward.spectral_density
+function plot_fiducial_omega_gw(model, fiducials, frequencies, eff_psd, observation_time)
+    Sh0 = spectral_density(model, fiducials)
     f = frequencies
     df = frequency_bin_width(f)
     snr = spectral_snr(
@@ -293,8 +293,7 @@ function plot_fiducial_omega_gw(
 end
 
 # ╔═╡ 5f9a8b7c-0e1d-4a2f-3b6c-7d8e9f0a1b2c
-plot_fiducial_omega_gw(
-    model, polarization_power, samples, fiducials, frequencies, eff_psd, observation_time)
+plot_fiducial_omega_gw(model, fiducials, frequencies, eff_psd, observation_time)
 
 # ╔═╡ ccf43d43-7f31-41e9-85db-12842561973c
 md"""
@@ -320,43 +319,40 @@ begin
     end
     model_prior = amplitude === nothing ? hyperprior :
                   Base.structdiff(hyperprior, amplitude.fiducial)
-    prior_model = amplitude === nothing ?
-                  bns_hyperprior(model_prior) :
-                  bns_hyperprior_amplitude_marginalized(model_prior, Val(amplitude.name))
-    fixed = Base.structdiff(fiducials, sampled_prior)
+    @model function catalog_prior(dists)
+        H0 ~ dists.H0
+        Ωm ~ dists.Ωm
+        R₀ ~ dists.R₀
+        return (; H0, Ωm, R₀)
+    end
+    @model function catalog_prior_without_H0(dists)
+        Ωm ~ dists.Ωm
+        R₀ ~ dists.R₀
+        return (; Ωm, R₀)
+    end
+    @model function catalog_prior_without_R₀(dists)
+        H0 ~ dists.H0
+        Ωm ~ dists.Ωm
+        return (; H0, Ωm)
+    end
+    prior_model = if amplitude === nothing
+        catalog_prior(hyperprior)
+    elseif amplitude.name == :H0
+        catalog_prior_without_H0(hyperprior)
+    else
+        catalog_prior_without_R₀(hyperprior)
+    end
+    fixed = Base.structdiff((; H0 = fiducials.H0, Ωm = fiducials.Ωm, R₀ = fiducials.R₀), sampled_prior)
     if amplitude !== nothing
         fixed = Base.structdiff(fixed, amplitude.fiducial)
     end
-    # No external spectrum to fit: synthesize `observed` at the fiducials. One
-    # `resolved_average_mode` reaches both this call and the model that scores it.
-    observed = forward_model(
-        model, polarization_power, samples, fiducials;
-        average_mode = resolved_average_mode).spectral_density
     unconditioned = if amplitude === nothing
-        gwbackground_importance_turing_model(
-            model,
-            polarization_power,
-            samples,
-            prior_model,
-            observed,
-            frequencies,
-            eff_psd,
-            observation_time,
-            resolved_average_mode
-        )
+        gwbackground_turing_model(pair_likelihood, prior_model)
     else
-        gwbackground_amplitude_marginalized_turing_model(
-            model,
-            polarization_power,
-            samples,
+        gwbackground_diagonal_marginal_turing_model(
+            pair_likelihood,
             prior_model,
-            observed,
-            frequencies,
-            eff_psd,
-            observation_time,
-            resolved_average_mode,
             amplitude.fiducial,
-            amplitude.amplitude_fn,
             amplitude.prior,
             amplitude.grid
         )
@@ -486,7 +482,12 @@ begin
                         average_mode,
                         AnalyticInclination,
                         CatalogInclination,
+                        CatalogModel,
+                        DiagonalGaussianLikelihood,
                         FlatLCDM,
+                        ReferenceCatalog,
+                        luminosity_distance,
+                        mean_cross_power,
                         spectral_density,
                         year_to_second,
                         Ωgw
@@ -498,7 +499,9 @@ begin
                                         ModifiedPropagation,
                                         apply_gw_distance_correction,
                                         propagation
-    using GWBackgroundInference: gwbackground_importance_turing_model,
+    using GWBackgroundInference: gwbackground_turing_model,
+                                 gwbackground_diagonal_marginal_turing_model,
+                                 gwbackground_importance_turing_model,
                                  gwbackground_amplitude_marginalized_turing_model,
                                  forward_model, quadrature_grid, reconstruct_amplitude,
                                  rename_posterior_for_netcdf, merge_into_posterior

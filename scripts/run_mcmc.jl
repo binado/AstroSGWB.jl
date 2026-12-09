@@ -242,7 +242,7 @@ function run_mcmc(config_file::String)
     Random.seed!(cfg.seed)
 
     @info "loading catalog" catalog_path detectors=join((d.name for d in detectors), ",")
-    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Use scripts/catalog_inference.jl, which builds a CatalogModel and gwbackground_turing_model.")
     catalog = nothing
     resolved_average_mode = AVERAGE_MODE === nothing ? average_mode(catalog) : AVERAGE_MODE
     @info "average mode" mode=string(resolved_average_mode) derived=(AVERAGE_MODE===nothing) has_inclination_column=haskey(

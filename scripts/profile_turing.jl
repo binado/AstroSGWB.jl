@@ -261,7 +261,7 @@ function _run(;
     t0 = time()
 
     @info "loading catalog" catalog_path detectors=join((d.name for d in detectors), ",")
-    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Pass an in-memory `SGWBCatalog` until `ReferenceCatalog` lands.")
+    error("PlusCross `waveform_catalog` v1 loading was removed (AstroSGWB.jl#79). Use scripts/catalog_inference.jl, which builds a CatalogModel and gwbackground_turing_model.")
     catalog = nothing
     resolved_average_mode = average_mode(catalog)
     @info "average mode" mode = string(resolved_average_mode)

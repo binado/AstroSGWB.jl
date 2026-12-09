@@ -214,3 +214,87 @@ small by `2T`.
     Turing.@addlogprob! (log_likelihood_at_mle + log_normalizer(conditional))
     return nothing
 end
+
+function _log_trapezoid(log_values::AbstractVector{<:Real}, nodes::AbstractVector{<:Real})
+    shift = maximum(log_values)
+    height = exp.(log_values .- shift)
+    integral = sum(0.5 .* (height[1:(end - 1)] .+ height[2:end]) .* diff(nodes))
+    return shift + log(integral)
+end
+
+"""
+Log evidence of one multiplicative amplitude under `prior`, on `grid`.
+`Λ` holds the other hyperparameters. Only a [`DiagonalGaussianLikelihood`](@ref)
+is accepted: a dense covariance is not known to stay multiplicative.
+"""
+function marginal_log_likelihood(
+        likelihood::DiagonalGaussianLikelihood,
+        Λ::NamedTuple,
+        amplitude_fiducial::NamedTuple,
+        amplitude_prior,
+        amplitude_grid::AbstractVector{<:Real}
+)
+    length(amplitude_fiducial) == 1 ||
+        throw(ArgumentError("amplitude_fiducial must name exactly one hyperparameter"))
+    name = first(keys(amplitude_fiducial))
+    logs = [log_likelihood(likelihood, merge(Λ, NamedTuple{(name,)}((value,)))) +
+            Distributions.logpdf(amplitude_prior, value) for value in amplitude_grid]
+    return _log_trapezoid(logs, amplitude_grid)
+end
+
+"""
+    gwbackground_turing_model(likelihood::DiagonalGaussianLikelihood, prior_model)
+
+Scores [`log_likelihood`](@ref) of a diagonal pair-spectrum likelihood. `prior_model`
+declares every hyperparameter the catalog model reads. Conditioning still fixes one:
+`model | (; R₀ = fiducials.R₀)`. Recorded `:=` sites are `total_merger_rate` and
+`importance_relative_ess`.
+"""
+@model function gwbackground_turing_model(
+        likelihood::DiagonalGaussianLikelihood,
+        prior_model
+)
+    Λ ~ to_submodel(prior_model, false)
+    # The `:=` names are locals, so the catalog functions are qualified.
+    rate = GWBackground.total_merger_rate(likelihood.model, Λ)
+    ess = GWBackground.importance_relative_ess(likelihood.model, Λ)
+    total_merger_rate := rate
+    importance_relative_ess := ess
+    Turing.@addlogprob! log_likelihood(likelihood, Λ)
+    return nothing
+end
+
+function gwbackground_turing_model(::DenseGaussianLikelihood, prior_model)
+    throw(ArgumentError(
+        "gwbackground_turing_model scores a DiagonalGaussianLikelihood; " *
+        "a dense covariance is not known to stay multiplicative in one amplitude"))
+end
+
+"""
+    gwbackground_diagonal_marginal_turing_model(likelihood, prior_model,
+        amplitude_fiducial, amplitude_prior, amplitude_grid)
+
+The diagonal catalog likelihood with one multiplicative hyperparameter integrated
+by a trapezoid rule. `prior_model` must omit that hyperparameter. The log joint
+equals the integral of the unmarginalized model's joint, with no added constant.
+"""
+@model function gwbackground_diagonal_marginal_turing_model(
+        likelihood::DiagonalGaussianLikelihood,
+        prior_model,
+        amplitude_fiducial::NamedTuple,
+        amplitude_prior,
+        amplitude_grid::AbstractVector{<:Real}
+)
+    name = first(keys(amplitude_fiducial))
+    name in _prior_model_symbols(prior_model) && throw(ArgumentError(
+        "$(repr(name)) is marginalized and cannot also be sampled"))
+    Λ ~ to_submodel(prior_model, false)
+    template = merge(Λ, amplitude_fiducial)
+    rate = GWBackground.total_merger_rate(likelihood.model, template)
+    ess = GWBackground.importance_relative_ess(likelihood.model, template)
+    total_merger_rate := rate
+    importance_relative_ess := ess
+    Turing.@addlogprob! marginal_log_likelihood(
+        likelihood, Λ, amplitude_fiducial, amplitude_prior, amplitude_grid)
+    return nothing
+end

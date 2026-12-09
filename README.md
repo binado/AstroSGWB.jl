@@ -10,7 +10,7 @@ The root repository is organized as a monorepo comprised of different small pack
 |------|------|
 | [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, catalog I/O (re-exports cosmology helpers) |
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
-| [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Canonical concrete importance adapters, including the BNS Madau–Dickinson model used by production workflows |
+| [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Propagation helpers and the previous BNS Madau–Dickinson importance adapter |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl. Not a workspace member. Gaps are shimmed in [`GWBackground/src/shims/gwdistributions.jl`](GWBackground/src/shims/gwdistributions.jl) until [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
@@ -49,18 +49,14 @@ Population distributions come from `packages/GWDistributions` in
 
 ### Data and model assembly
 
-1. Provide an in-memory [`SGWBCatalog`](GWBackground/src/catalog/catalog.jl): per-sample intrinsic parameters and a `(nfreq, nsamples)` polarization-power matrix `|h₊|² + |h×|²` (before fiducial `(D_L/D_gw)²` scaling). PlusCross `waveform_catalog` v1 files are not read. `ReferenceCatalog` generation is a later phase; the notebooks currently stop at that boundary.
-2. Select an importance adapter. The built-in BNS Madau–Dickinson path is
-   `GWBackgroundImportanceModels.BNSMadauDickinsonImportanceModel`; custom caller-owned
-   adapters remain supported through the same callable inference contract.
-3. The catalog's `samples` NamedTuple already carries both `redshift` and
-   `luminosity_distance`; pass it through directly.
-4. Keep the catalog polarization power, restructured samples, and fiducial hyperparameters as explicit values; these are passed directly to forward-model and inference helpers.
-5. Prepare the built-in model with `prepare_bns_madau_dickinson_model(...)`, or assemble
-   a caller-owned callable implementing `merger_rate_and_log_weights_fn(Λ, samples) -> (rate, log_weights)`.
-   The prior declares every hyperparameter name. Compute the detector network's
-   effective PSD separately with `effective_psd(frequencies, detectors)`.
-6. Synthesize `observed` at the fiducials with `GWBackgroundInference.forward_model(model, polarization_power, samples, fiducials).spectral_density` when there is no external spectrum to fit, so the modified-propagation factors `Ξ(z)` are applied consistently; construct the Turing model directly with `GWBackgroundInference.gwbackground_importance_turing_model(model, polarization_power, samples, prior, observed, frequencies, effective_psd, observation_time, average_mode, track)` — the prior declares all hyperparameter names, and fixing one is conditioning, e.g. `model | (; R₀ = fiducials.R₀)` — sample with Turing NUTS, and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
+1. Build a [`ReferenceCatalog`](GWBackground/src/catalog/reference.jl) of face-on intensities on a linear frequency grid. PlusCross `waveform_catalog` v1 files are not read. `scripts/catalog_inference.jl` constructs the structs.
+2. Wrap it in a `CatalogModel`. `H0` scales the spectrum as `φ⁻¹` and `R₀` as `φ`, with the catalog reference distance held fixed.
+3. Score detector pairs with `DiagonalGaussianLikelihood`. A dense covariance is available and is not amplitude-marginalized.
+4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
+5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood`. `gwbackground_diagonal_marginal_turing_model` integrates one multiplicative amplitude (`H0` or `R₀`) out of the diagonal likelihood. The marginalized log joint matches the integral of the sampled model with no leftover constant.
+6. Sample with Turing NUTS and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
+
+The previous importance-sampling contract, `gwbackground_importance_turing_model` and `BNSMadauDickinsonImportanceModel`, is still in the tree.
 
 New waveform catalogs will use `FrequencyDomainWaveforms` from [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) is a legacy Python accumulator and is not the catalog path.
 
