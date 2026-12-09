@@ -36,9 +36,16 @@ and array kernels used to implement that contract.
 """
 module GWBackground
 
+using Distributions
+using Random
 using GWDistributions
+import GWDistributions: normalizer, source_frame_distribution
 using BackgroundCosmology
+# Both packages export `luminosity_distance`. The cosmology function is the one
+# callers of this package have always received.
+import BackgroundCosmology: luminosity_distance
 
+include("shims/gwdistributions.jl")
 include("constants.jl")
 include("frequency.jl")
 include("catalog/catalog.jl")
@@ -91,7 +98,7 @@ export madau_dickinson_source_frame_distribution,
        MadauDickinsonSourceFrame,
        source_frame_distribution,
        DEFAULT_Z_GRID,
-       Interpolated1DDistribution,
+       InterpolatedDistribution,
        normalizer
 
 # Priors

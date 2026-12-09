@@ -11,12 +11,11 @@ generics. The two-package split is a convenience, not a coupling.
 """
 module GWBackgroundImportanceModels
 
-using GWDistributions:
-                       DEFAULT_Z_GRID,
-                       MadauDickinsonSourceFrame,
-                       RedshiftInterpolatedDistribution,
-                       normalizer
-using GWBackground: SGWBCatalog
+using GWBackground: SGWBCatalog,
+                    DEFAULT_Z_GRID,
+                    MadauDickinsonSourceFrame,
+                    RedshiftInterpolatedDistribution,
+                    normalizer
 using BackgroundCosmology: AbstractCosmology, cosmology, distance_and_volume_grid
 using DataInterpolations: LinearInterpolation
 using Turing

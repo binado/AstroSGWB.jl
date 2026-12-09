@@ -11,7 +11,7 @@ The root repository is organized as a monorepo comprised of different small pack
 | [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, catalog I/O (re-exports cosmology helpers) |
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
 | [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Canonical concrete importance adapters, including the BNS Madau–Dickinson model used by production workflows |
-| [`GWDistributions/`](GWDistributions/) | Shared population-distribution building blocks ([README](GWDistributions/README.md)); standalone — installable from this repo with `subdir` |
+| [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl. Not a workspace member. Gaps are shimmed in [`GWBackground/src/shims/gwdistributions.jl`](GWBackground/src/shims/gwdistributions.jl) until [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
 | [`config/`](config/) | TOML for developer scripts and headless MCMC runs (e.g. [`config/mcmc/example.toml`](config/mcmc/example.toml)). |
@@ -38,11 +38,10 @@ just test
 julia --project=GWBackground -e 'using Pkg; Pkg.test()'
 julia --project=GWBackgroundInference -e 'using Pkg; Pkg.test()'
 julia --project=GWBackgroundImportanceModels -e 'using Pkg; Pkg.test()'
-julia --project=GWDistributions -e 'using Pkg; Pkg.test()'
 ```
 
-`GWDistributions` is self-contained: copying that package directory out of the workspace and
-running `Pkg.test()` there resolves registered dependencies only. Cosmology is the separate
+Population distributions come from `packages/GWDistributions` in
+[GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). Cosmology is the separate
 [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) package (`FlatLCDM`,
 `E(c, z)`, `luminosity_distance(c, z)`).
 

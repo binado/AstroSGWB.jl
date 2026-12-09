@@ -1,5 +1,5 @@
 [workspace]
-projects = ["GWBackground", "GWBackgroundInference", "GWBackgroundImportanceModels", "GWDistributions", "notebooks"]
+projects = ["GWBackground", "GWBackgroundInference", "GWBackgroundImportanceModels", "notebooks"]
 
 [deps]
 GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
@@ -19,6 +19,8 @@ BackgroundCosmology = "2d447719-857e-46c1-9a42-11db63d1a3c6"
 GWBackground = {path = "GWBackground"}
 GWBackgroundInference = {path = "GWBackgroundInference"}
 GWBackgroundImportanceModels = {path = "GWBackgroundImportanceModels"}
-GWDistributions = {path = "GWDistributions"}
+# packages/GWDistributions inside GravitationalWaves.jl (same UUID as the removed copy).
+# Pinned to the commit the gap in https://github.com/binado/GravitationalWaves.jl/issues/73 was filed against.
+GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
 # Same UUID as the removed in-repo copy. Tracks the upstream default branch.
 BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl"}
