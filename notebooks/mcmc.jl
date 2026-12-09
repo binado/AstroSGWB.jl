@@ -62,12 +62,7 @@ begin
 
     _repo_root = normpath(joinpath(@__DIR__, ".."))
 
-    # Einstein Telescope sites use the ET-D curve. `GWDetectors.sensitivities` defaults to
-    # ET_COBA_15km instead, so it is named explicitly here.
-    network = Network(
-        [:S1, :R1, :C1];
-        psds = (; S1 = :ET_000A_18_ETD_hlf, R1 = :ET_000A_18_ETD_hlf)
-    )
+    network = Network([:S1, :R1, :C1]) # default sensitivities; ET sites use ET_COBA_15km
     sample_only = (:H0,)
 
     seed = 42
