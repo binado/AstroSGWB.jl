@@ -40,8 +40,7 @@ function _likelihood_model()
         num_redshift_nodes = 6,
         merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
         minimum_redshift = 0.05,
-        maximum_redshift = 1.0,
-        target_matches_proposal = true
+        maximum_redshift = 1.0
     )
 end
 
@@ -151,8 +150,7 @@ end
         merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
         minimum_redshift = 0.05,
         maximum_redshift = 1.0,
-        log_prob,
-        target_matches_proposal = false
+        reweighting = Reweighting(log_prob)
     )
     band = [30.0, 60.0]
     observed = zeros(3, 2)

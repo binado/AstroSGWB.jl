@@ -142,8 +142,7 @@ begin
         num_redshift_nodes = 16,
         merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
         minimum_redshift = reference_redshift,
-        maximum_redshift,
-        target_matches_proposal = true
+        maximum_redshift
     )
     npair = length(detector_pairs(Network(detectors)))
     signal = let

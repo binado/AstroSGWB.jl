@@ -199,12 +199,27 @@ function _precompute_log_interp(query::AbstractMatrix{<:Real}, reference::Abstra
 end
 
 """
+    Reweighting(log_prob)
+
+Importance reweighting of a [`CatalogModel`](@ref): `log_prob(intrinsic, Λ)` returns the
+target log density of every catalog draw. The model subtracts its proposal log density to
+get the log importance weights. Use `reweighting = nothing` when target and proposal agree.
+"""
+struct Reweighting{F}
+    log_prob::F
+end
+
+"""
     CatalogModel
 
 Spectral density of a [`ReferenceCatalog`](@ref) on an observed frequency grid.
 `merger_rate(redshift, Λ)` returns the source-frame rate density in Gpc⁻³ yr⁻¹.
-`log_prob(intrinsic, Λ)` returns one target log density per draw. Pass exactly one of
-`log_prob` or `target_matches_proposal = true` (the target is the proposal).
+`reweighting` selects the target population. `nothing` (default) means the target is the
+proposal, so the weights are uniform: the intensity contraction is done once at construction
+and every later call is independent of the contraction cost. A [`Reweighting`](@ref)
+recomputes importance weights from `Λ` on every call. `cache_second_moment = true`
+also precomputes the weighted intensity Gram matrix (needs `reweighting === nothing`), which a
+`DenseGaussianLikelihood` otherwise recomputes on each evaluation.
 
 The catalog is face-on, so the spectrum applies the `2/5` inclination average itself.
 Observed frequencies must lie inside the catalog band. At redshift `z` the catalog is
@@ -212,7 +227,7 @@ queried at `f (1+z)/(1+z_ref)`, and nodes whose query exceeds the top catalog fr
 contribute exactly zero: that truncation is intended for high redshift, so choose a catalog
 band that covers the observed band redshifted over the window.
 """
-struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, L}
+struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
     intensity::Matrix{Float64}
     intrinsic::S
     proposal_log_prob::Vector{Float64}
@@ -223,11 +238,14 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, L}
     redshift_weights::Vector{Float64}
     reference_distance::Float64
     merger_rate::R
-    log_prob::L
-    function CatalogModel{C, S, R, L}(
+    reweighting::W
+    cached_mean::M
+    cached_gram::G
+    function CatalogModel{C, S, R, W, M, G}(
             intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
             amplitude, redshift, redshift_weights, reference_distance, merger_rate,
-            log_prob) where {C <: AbstractCosmology, S <: NamedTuple, R, L}
+            reweighting, cached_mean, cached_gram
+    ) where {C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
         nsource = size(intensity, 2)
         nfreq, nnode = size(interp_index)
         length(proposal_log_prob) == nsource || throw(DimensionMismatch(
@@ -238,9 +256,20 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, L}
             throw(DimensionMismatch(
                 "amplitude, redshift and redshift_weights must each have $nnode nodes"))
         reference_distance > 0 || throw(ArgumentError("reference_distance must be positive"))
-        return new{C, S, R, L}(
+        W <: Union{Nothing, Reweighting} || throw(ArgumentError(
+            "reweighting must be nothing or a Reweighting"))
+        # Uniform weights are the one case where the contraction is Λ-independent.
+        if W === Nothing
+            M === Vector{Float64} && length(cached_mean) == size(intensity, 1) ||
+                throw(ArgumentError("an unweighted model needs a cached mean intensity"))
+        else
+            (M === Nothing && G === Nothing) || throw(ArgumentError(
+                "a reweighted model cannot cache the contraction"))
+        end
+        return new{C, S, R, W, M, G}(
             intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
-            amplitude, redshift, redshift_weights, reference_distance, merger_rate, log_prob)
+            amplitude, redshift, redshift_weights, reference_distance, merger_rate,
+            reweighting, cached_mean, cached_gram)
     end
 end
 
@@ -251,12 +280,12 @@ function CatalogModel(
         merger_rate,
         minimum_redshift::Real,
         maximum_redshift::Real,
-        log_prob = nothing,
-        target_matches_proposal::Bool = false,
+        reweighting::Union{Nothing, Reweighting} = nothing,
+        cache_second_moment::Bool = false,
         cosmology_type::Type{C} = FlatLCDM
 ) where {C <: AbstractCosmology}
-    target_matches_proposal == (log_prob === nothing) ||
-        throw(ArgumentError("pass either log_prob or target_matches_proposal=true"))
+    cache_second_moment && reweighting !== nothing && throw(ArgumentError(
+        "cache_second_moment needs reweighting = nothing: reweighted Gram matrices depend on Λ"))
     minimum_redshift >= catalog.reference_redshift || throw(ArgumentError(
         "the window's lower edge is below the catalog reference redshift"))
     observed = Float64.(collect(frequencies))
@@ -272,7 +301,10 @@ function CatalogModel(
     query = log.(observed) .+ log.(scale)'
     log_ref = log.(catalog.frequencies)
     interp_index, interp_fraction = _precompute_log_interp(query, log_ref)
-    return CatalogModel{C, typeof(catalog.intrinsic), typeof(merger_rate), typeof(log_prob)}(
+    cached_mean, cached_gram = _uniform_caches(
+        reweighting, catalog.intensity, cache_second_moment)
+    return CatalogModel{C, typeof(catalog.intrinsic), typeof(merger_rate),
+        typeof(reweighting), typeof(cached_mean), typeof(cached_gram)}(
         catalog.intensity,
         catalog.intrinsic,
         catalog.proposal_log_prob,
@@ -283,13 +315,28 @@ function CatalogModel(
         weights,
         catalog.reference_distance,
         merger_rate,
-        log_prob
+        reweighting,
+        cached_mean,
+        cached_gram
     )
 end
 
-function _log_weights(model::CatalogModel, Λ::NamedTuple)
-    model.log_prob === nothing && return zeros(length(model.proposal_log_prob))
-    target = model.log_prob(model.intrinsic, Λ)
+# Uniform weights: the contraction does not depend on Λ, so do it once.
+function _uniform_caches(::Nothing, intensity, cache_second_moment)
+    weights = fill(1 / size(intensity, 2), size(intensity, 2))
+    mean_intensity = _contract_intensity(intensity, weights)
+    gram = cache_second_moment ? _weighted_gram(intensity, weights) : nothing
+    return mean_intensity, gram
+end
+_uniform_caches(::Reweighting, intensity, cache_second_moment) = (nothing, nothing)
+
+_weighted_gram(intensity, weights) = (intensity .* weights') * transpose(intensity)
+
+# `nothing` stands for uniform weights; no length-n vector is ever built for it.
+_log_weights(model::CatalogModel, Λ::NamedTuple) = _log_weights(model.reweighting, model, Λ)
+_log_weights(::Nothing, ::CatalogModel, ::NamedTuple) = nothing
+function _log_weights(reweighting::Reweighting, model::CatalogModel, Λ::NamedTuple)
+    target = reweighting.log_prob(model.intrinsic, Λ)
     length(target) == length(model.proposal_log_prob) || throw(DimensionMismatch(
         "log_prob returned $(length(target)) values for " *
         "$(length(model.proposal_log_prob)) draws"))
@@ -297,7 +344,11 @@ function _log_weights(model::CatalogModel, Λ::NamedTuple)
 end
 
 # Self-normalized weights `exp(log w) / n`, shared by the spectrum and the second moment.
+_draw_weights(::Nothing) = nothing
 _draw_weights(log_weights) = exp.(log_weights) ./ length(log_weights)
+
+_relative_ess(::Nothing) = 1.0
+_relative_ess(log_weights) = relative_ess(log_weights)
 
 function _cosmology(::CatalogModel{C}, Λ::NamedTuple) where {C <: AbstractCosmology}
     return cosmology(C, Λ)
@@ -323,9 +374,16 @@ function _total_merger_rate(
     return sum(model.redshift_weights .* differential)
 end
 
-function _mean_intensity(model::CatalogModel, log_weights)
-    return _contract_intensity(model.intensity, _draw_weights(log_weights))
+_mean_intensity(model::CatalogModel, ::Nothing) = model.cached_mean
+_mean_intensity(model::CatalogModel, weights) = _contract_intensity(model.intensity, weights)
+
+# Gram matrix `A diag(w) Aᵀ`; precomputed for uniform weights when requested.
+function _gram(model::CatalogModel, ::Nothing)
+    model.cached_gram === nothing || return model.cached_gram
+    n = size(model.intensity, 2)
+    return _weighted_gram(model.intensity, fill(1 / n, n))
 end
+_gram(model::CatalogModel, weights) = _weighted_gram(model.intensity, weights)
 
 function _node_intensity(model::CatalogModel, mean_intensity)
     nfreq, nnode = size(model.interp_index)
@@ -352,9 +410,9 @@ function _second_moment_from_weights(
         cosmo::AbstractCosmology,
         kernel::AbstractVector{<:Real},
         ratio::AbstractVector{<:Real},
-        weights::AbstractVector{<:Real}
+        weights
 )
-    gram = (model.intensity .* weights') * transpose(model.intensity)
+    gram = _gram(model, weights)
     nfreq, nnode = size(model.interp_index)
     gw_distance = ratio .* [luminosity_distance(cosmo, z) for z in model.redshift]
     distance_factor = @. (model.reference_distance / gw_distance)^2
@@ -413,11 +471,10 @@ function _catalog_forward(
     cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
     log_w = _log_weights(model, Λ)
     weights = _draw_weights(log_w)
-    mean_int = _contract_intensity(model.intensity, weights)
-    nodes = _node_intensity(model, mean_int)
+    nodes = _node_intensity(model, _mean_intensity(model, weights))
     spec = INCLINATION_MEAN .* (nodes * kernel)
     total_rate = _total_merger_rate(model, cosmo, rate)
-    ess = relative_ess(log_w)
+    ess = _relative_ess(log_w)
     second_moment = _maybe_second_moment(
         need_second_moment, model, cosmo, kernel, ratio, weights)
     return (;
@@ -431,7 +488,8 @@ end
 """Mean spectral density `S_h(f)` in strain² Hz⁻¹."""
 function spectral_density(model::CatalogModel, Λ::NamedTuple)
     _, _, _, kernel = _kernel_state(model, Λ)
-    nodes = _node_intensity(model, _mean_intensity(model, _log_weights(model, Λ)))
+    weights = _draw_weights(_log_weights(model, Λ))
+    nodes = _node_intensity(model, _mean_intensity(model, weights))
     return INCLINATION_MEAN .* (nodes * kernel)
 end
 
@@ -451,5 +509,5 @@ end
 
 """Importance-weight effective sample size as a fraction of the catalog."""
 function importance_relative_ess(model::CatalogModel, Λ::NamedTuple)
-    return relative_ess(_log_weights(model, Λ))
+    return _relative_ess(_log_weights(model, Λ))
 end

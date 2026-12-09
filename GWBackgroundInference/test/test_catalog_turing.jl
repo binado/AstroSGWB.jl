@@ -46,8 +46,7 @@ function _catalog()
         num_redshift_nodes = 6,
         merger_rate = (redshift, Λ) -> fill(Λ.R₀, length(redshift)),
         minimum_redshift = 0.05,
-        maximum_redshift = 1.0,
-        target_matches_proposal = true
+        maximum_redshift = 1.0
     )
 end
 
