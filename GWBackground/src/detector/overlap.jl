@@ -1,154 +1,106 @@
-# ORF following GWFast (arXiv:astro-ph/9305029), matching Python `asgwb.detector.overlap`.
+# Normalized isotropic ORF from the detector response tensors.
+# γ = 1 for co-located, co-aligned, L-shaped detectors. The sky average uses the
+# contraction F₊₁ F₊₂ + Fₓ₁ Fₓ₂, which is independent of polarization angle.
 
-const _R_EARTH_KM = 6371.0
-const _C_LIGHT_KM_S = 299792.458
-const _LOW_ALPHA_THRESHOLD = 2e-3
+const NORMALIZED_ORF_SCALE = 5 / 2
 
-function _chord_distance_km(lat1, lon1, lat2, lon2)
-    lat1r = deg2rad(lat1)
-    lon1r = deg2rad(lon1)
-    lat2r = deg2rad(lat2)
-    lon2r = deg2rad(lon2)
-    x1 = cos(lat1r) * cos(lon1r)
-    y1 = cos(lat1r) * sin(lon1r)
-    z1 = sin(lat1r)
-    x2 = cos(lat2r) * cos(lon2r)
-    y2 = cos(lat2r) * sin(lon2r)
-    z2 = sin(lat2r)
-    return _R_EARTH_KM * sqrt((x2 - x1)^2 + (y2 - y1)^2 + (z2 - z1)^2)
+struct _IsotropicSky
+    right_ascension::Vector{Float64}
+    declination::Vector{Float64}
+    weight::Vector{Float64}
 end
 
-function _initial_course_deg(lat1, lat2, lon1, lon2)
-    lat1r = deg2rad(lat1)
-    lat2r = deg2rad(lat2)
-    dlon = deg2rad(lon2 - lon1)
-    x = cos(lat2r) * sin(dlon)
-    y = cos(lat1r) * sin(lat2r) - sin(lat1r) * cos(lat2r) * cos(dlon)
-    return rad2deg(atan(x, y)) % 360
-end
-
-function _final_course_deg(lat1, lat2, lon1, lon2)
-    return (_initial_course_deg(lat2, lat1, lon2, lon1) + 180.0) % 360
-end
-
-function _opening_angle_rad(az1, az2)
-    diff = ((az1 - az2 + 180.0) % 360.0) - 180.0
-    return deg2rad(abs(diff))
-end
-
-function _azimuth_bisector_rad(az1, az2)
-    a1 = deg2rad(az1)
-    a2 = deg2rad(az2)
-    return atan(sin(a1) + sin(a2), cos(a1) + cos(a2))
-end
-
-function _g1(α::AbstractVector{Float64})
-    return map(_g1_scalar, α)
-end
-
-function _g1_scalar(α::Float64)
-    if abs(α) < 1e-14
-        return 3.0 / 56.0
+function _isotropic_sky(n_mu::Integer, n_phi::Integer)
+    n = n_mu * n_phi
+    right_ascension = Vector{Float64}(undef, n)
+    declination = Vector{Float64}(undef, n)
+    weight = Vector{Float64}(undef, n)
+    dμ = 2 / n_mu
+    dφ = 2π / n_phi
+    k = 1
+    for i in 1:n_mu
+        μ = -1 + (i - 0.5) * dμ
+        δ = asin(μ)
+        for j in 1:n_phi
+            right_ascension[k] = (j - 0.5) * dφ
+            declination[k] = δ
+            weight[k] = (dμ * dφ) / (4π)
+            k += 1
+        end
     end
-    return (5.0 / 16.0) * (
-        (
-        -9 * α * cos(α) - 6 * α^3 * cos(α) +
-        9 * sin(α) +
-        3 * α^2 * sin(α) +
-        α^4 * sin(α)
-    ) / α^5
-    )
+    return _IsotropicSky(right_ascension, declination, weight)
 end
 
-function _g2(α::AbstractVector{Float64})
-    return map(_g2_scalar, α)
-end
+const _SKY = _isotropic_sky(48, 96)
 
-function _g2_scalar(α::Float64)
-    if abs(α) < 1e-14
-        return -1.0 / 168.0
+function _sky_antenna(tensor::AbstractMatrix{<:Real}, location::NTuple{3, <:Real})
+    n = length(_SKY.weight)
+    plus = Vector{Float64}(undef, n)
+    cross = Vector{Float64}(undef, n)
+    delay = Vector{Float64}(undef, n)
+    for k in 1:n
+        plus[k],
+        cross[k] = antenna_pattern(
+            tensor, 0.0;
+            right_ascension = _SKY.right_ascension[k],
+            declination = _SKY.declination[k],
+            polarization_angle = 0.0
+        )
+        delay[k] = time_delay_from_geocenter(
+            location, 0.0;
+            right_ascension = _SKY.right_ascension[k],
+            declination = _SKY.declination[k]
+        )
     end
-    return (5.0 / 16.0) * (
-        (
-        45 * α * cos(α) + 6 * α^3 * cos(α) - 45 * sin(α) +
-        9 * α^2 * sin(α) +
-        3 * α^4 * sin(α)
-    ) / α^5
-    )
+    return plus, cross, delay
 end
 
-function _g3(α::AbstractVector{Float64})
-    return map(_g3_scalar, α)
-end
+"""
+    isotropic_overlap_reduction_function(frequencies, first, second) -> Vector{Float64}
 
-function _g3_scalar(α::Float64)
-    if abs(α) < 1e-14
-        return 1.0 / 168.0
-    end
-    return (5.0 / 4.0) * (
-        (
-        15 * α * cos(α) - 4 * α^3 * cos(α) - 15 * sin(α) +
-        9 * α^2 * sin(α) - α^4 * sin(α)
-    ) / α^5
-    )
-end
-
-function _get_orf(
-        α::AbstractVector{Float64},
-        β::Float64,
-        δ::Float64,
-        Δ::Float64,
-        ang_btw_arms_1::Float64,
-        ang_btw_arms_2::Float64
+Normalized overlap reduction function of two [`DetectorGeometry`](@ref) values.
+Elevation and both arm tilts enter through [`response_tensor`](@ref) and
+[`detector_location`](@ref).
+"""
+function isotropic_overlap_reduction_function(
+        frequencies::AbstractVector{<:Real},
+        first::DetectorGeometry,
+        second::DetectorGeometry
 )
-    sin1 = sin(ang_btw_arms_1)
-    sin2 = sin(ang_btw_arms_2)
-    g1 = _g1(α)
-    g2 = _g2(α)
-    g3 = _g3(α)
-    cb = cos(0.5 * β)
-    sb = sin(0.5 * β)
-    theta_1 = (cb^4) .* g1
-    theta_2 = (cb^4) .* g2 .+ g3 .- (sb^4) .* (g2 .+ g1)
-    high = (cos(4 * δ) .* theta_1 .+ cos(4 * Δ) .* theta_2) .* (sin1 * sin2)
-    low = cos(4 * δ) * sin1 * sin2
-    return ifelse.(α .> _LOW_ALPHA_THRESHOLD, high, low)
+    plus_1, cross_1, delay_1 = _sky_antenna(response_tensor(first), detector_location(first))
+    plus_2, cross_2, delay_2 = _sky_antenna(response_tensor(second), detector_location(second))
+    geometric = @. plus_1 * plus_2 + cross_1 * cross_2
+    relative_delay = delay_1 .- delay_2
+    weight = _SKY.weight
+    out = Vector{Float64}(undef, length(frequencies))
+    for (i, frequency) in enumerate(frequencies)
+        acc = 0.0
+        @inbounds for k in eachindex(geometric)
+            acc += weight[k] * geometric[k] * cos(2π * frequency * relative_delay[k])
+        end
+        out[i] = NORMALIZED_ORF_SCALE * acc
+    end
+    return out
 end
 
 """
     overlap_reduction_function(frequencies, detector_1, detector_2)
 
-Stochastic isotropic ORF Γ(f) for one detector pair (same length as `frequencies`).
+Normalized isotropic ORF of one detector pair, including elevation and tilt.
 """
 function overlap_reduction_function(
         frequencies::AbstractVector{<:Real},
         detector_1::Detector,
         detector_2::Detector
 )
-    f = Float64.(collect(frequencies))
-    lat1 = detector_1.latitude
-    lon1 = detector_1.longitude
-    lat2 = detector_2.latitude
-    lon2 = detector_2.longitude
-    d = _chord_distance_km(lat1, lon1, lat2, lon2)
-    α = @. 2 * π * f * d / _C_LIGHT_KM_S
-    xax_1 = _azimuth_bisector_rad(detector_1.xarm_azimuth, detector_1.yarm_azimuth)
-    xax_2 = _azimuth_bisector_rad(detector_2.xarm_azimuth, detector_2.yarm_azimuth)
-    ang_1 = deg2rad(_initial_course_deg(lat1, lat2, lon1, lon2) - 90.0)
-    ang_2 = deg2rad(_final_course_deg(lat1, lat2, lon1, lon2) - 90.0)
-    δ = 0.5 * ((xax_1 + ang_1) - (xax_2 + ang_2))
-    Δ = 0.5 * ((xax_1 + ang_1) + (xax_2 + ang_2))
-    asin_arg = clamp(0.5 * d / _R_EARTH_KM, -1.0, 1.0)
-    β = 2 * asin(asin_arg)
-    ang_btw_arms_1 = _opening_angle_rad(detector_1.xarm_azimuth, detector_1.yarm_azimuth)
-    ang_btw_arms_2 = _opening_angle_rad(detector_2.xarm_azimuth, detector_2.yarm_azimuth)
-    return _get_orf(α, β, δ, Δ, ang_btw_arms_1, ang_btw_arms_2)
+    return isotropic_overlap_reduction_function(
+        frequencies, detector_geometry(detector_1), detector_geometry(detector_2))
 end
 
 """
     pairwise_overlap_reduction_function(frequencies, detectors)
 
-Returns `Γ[i,j,f]` with shape `(n_detector, n_detector, nfreq)` (symmetric in `i,j`).
+`Γ[i, j, f]` with shape `(n_detector, n_detector, nfreq)`.
 """
 function pairwise_overlap_reduction_function(
         frequencies::AbstractVector{<:Real},
@@ -160,12 +112,50 @@ function pairwise_overlap_reduction_function(
     out = zeros(Float64, n, n, nfreq)
     for i in 1:n
         for j in i:n
-            d1 = det_list[i]
-            d2 = det_list[j]
-            orf = overlap_reduction_function(frequencies, d1, d2)
+            orf = overlap_reduction_function(frequencies, det_list[i], det_list[j])
             out[i, j, :] .= orf
             out[j, i, :] .= orf
         end
     end
     return out
+end
+
+"""
+    Network(detectors)
+
+Detectors with unique names. [`pairs`](@ref) walks unordered pairs in sorted-name order.
+"""
+struct Network
+    detectors::Vector{Detector}
+    function Network(detectors::AbstractVector{<:Detector})
+        names = [detector.name for detector in detectors]
+        length(unique(names)) == length(names) ||
+            throw(ArgumentError("detector names must be unique"))
+        return new(collect(Detector, detectors))
+    end
+end
+
+"""`load_detector(name)` is [`Detector`](@ref)`(name)`."""
+load_detector(name::AbstractString; kwargs...) = Detector(name; kwargs...)
+
+"""
+    select_network(names, detectors) -> Network
+
+Keep `names`, in that order.
+"""
+function select_network(names, detectors)
+    by_name = Dict(detector.name => detector for detector in detectors)
+    chosen = Detector[]
+    for name in names
+        haskey(by_name, String(name)) ||
+            throw(ArgumentError("network is missing detector $(repr(name))"))
+        push!(chosen, by_name[String(name)])
+    end
+    return Network(chosen)
+end
+
+"""Unordered detector pairs in sorted-name order."""
+function pairs(network::Network)
+    names = sort([detector.name for detector in network.detectors])
+    return [(names[i], names[j]) for i in 1:length(names) for j in (i + 1):length(names)]
 end

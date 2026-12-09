@@ -27,12 +27,13 @@ end
 """
     effective_psd(frequencies, detectors) -> Vector{Float64}
 
-Per-frequency **effective strain PSD** (amplitude units, like ``\\sqrt{S_h}``) for an isotropic
-background: the square root of the reciprocal of the pairwise ORF–PSD aggregate. The square
-`effective_psd .^ 2` matches the per-frequency network variance returned historically by Python
-`asgwb.likelihood.core.covariance.covariance_on_grid` / the former Julia `covariance_on_grid`.
+Network effective noise spectral density ``S_{\\mathrm{eff}}(f)`` in Hz⁻¹,
 
-Requires at least two detectors.
+```math
+S_{\\mathrm{eff}}(f) = \\left(\\frac{2}{5}\\sqrt{\\sum_{a<b}\\frac{\\gamma_{ab}(f)^2}{S_a(f) S_b(f)}}\\right)^{-1}.
+```
+
+The factor ``0.16 = (2/5)^2`` is that prefactor squared. Requires at least two detectors.
 """
 function effective_psd(
         frequencies::AbstractVector{<:Real},

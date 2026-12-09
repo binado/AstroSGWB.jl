@@ -53,6 +53,8 @@ include("catalog/catalog.jl")
 include("samples.jl")
 include("detector/psd.jl")
 include("detector/detector.jl")
+include("detector/geometry.jl")
+include("detector/antenna.jl")
 include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
@@ -66,14 +68,29 @@ export redshift
 export SGWBCatalog,
        average_mode
 
-# Detector network (ORF / PSD effective strain PSD and per-bin Gaussian scales)
+# Detector network. The overlap comes from the response tensors, so elevation and
+# arm tilt enter. effective_psd is the network S_eff in Hz⁻¹.
 export Detector,
        PowerSpectralDensity,
        default_detector_data_dir,
+       DetectorGeometry,
+       detector_geometry,
+       detector_location,
+       response_tensor,
+       antenna_pattern,
+       time_delay_from_geocenter,
+       isotropic_overlap_reduction_function,
        overlap_reduction_function,
        pairwise_overlap_reduction_function,
+       NORMALIZED_ORF_SCALE,
+       Network,
+       load_detector,
+       select_network,
+       pairs,
        effective_psd,
        gaussian_bin_scale,
+       pair_cross_power_std,
+       network_cross_power_std,
        frequency_bin_width
 
 # Cosmology. Names and `(c, z)` argument order are BackgroundCosmology.jl's.

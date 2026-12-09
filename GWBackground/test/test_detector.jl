@@ -1,13 +1,26 @@
 using GWBackground
 using GWBackground:
                     Detector,
+                    DetectorGeometry,
+                    Network,
                     PowerSpectralDensity,
+                    antenna_pattern,
+                    detector_geometry,
+                    detector_location,
                     effective_psd,
                     gaussian_bin_scale,
                     frequency_bin_width,
                     default_detector_data_dir,
+                    isotropic_overlap_reduction_function,
+                    load_detector,
+                    network_cross_power_std,
                     overlap_reduction_function,
-                    pairwise_overlap_reduction_function
+                    pair_cross_power_std,
+                    pairs,
+                    pairwise_overlap_reduction_function,
+                    response_tensor,
+                    select_network,
+                    time_delay_from_geocenter
 using NPZ
 using Test
 
@@ -93,6 +106,49 @@ end
     # Every bin handed to the likelihood is scored; the DC bin (f=0 Hz, possibly Inf
     # PSD) is sliced off by the caller, so all bins here are finite.
     @test all(isfinite, obs.effective_psd)
+end
+
+@testset "response tensors include elevation and tilt" begin
+    flat = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.0, 0.0)
+    tilted = DetectorGeometry(0.4, -2.0, 0.0, 0.3, 0.3 + π / 2, 0.2, -0.1)
+    raised = DetectorGeometry(0.4, -2.0, 150.0, 0.3, 0.3 + π / 2, 0.0, 0.0)
+    @test response_tensor(tilted) ≉ response_tensor(flat)
+    @test detector_location(raised)[3] > detector_location(flat)[3]
+    plus, cross = antenna_pattern(
+        response_tensor(flat), 0.1;
+        right_ascension = 1.2, declination = -0.4, polarization_angle = 0.3
+    )
+    @test isfinite(plus) && isfinite(cross)
+    delay = time_delay_from_geocenter(
+        detector_location(flat), 0.0;
+        right_ascension = 1.2, declination = -0.4
+    )
+    @test abs(delay) < 0.05
+end
+
+@testset "co-located L-shaped detectors have unit overlap" begin
+    here = DetectorGeometry(0.6, 1.1, 20.0, 0.2, 0.2 + π / 2, 0.0, 0.0)
+    γ = isotropic_overlap_reduction_function([0.0, 30.0], here, here)
+    @test γ ≈ [1.0, 1.0] atol = 2.0e-3
+end
+
+@testset "network pairs and cross-power scales" begin
+    network = Network([load_detector("V1"), load_detector("H1"), load_detector("L1")])
+    @test pairs(network) == [("H1", "L1"), ("H1", "V1"), ("L1", "V1")]
+    @test_throws ArgumentError select_network(("H1", "K1"), network.detectors)
+    @test_throws ArgumentError Network([Detector("H1"), Detector("H1")])
+    f = [20.0, 40.0, 60.0]
+    h1, l1 = Detector("H1"), Detector("L1")
+    γ = overlap_reduction_function(f, h1, l1)
+    σ_pair = pair_cross_power_std(h1.psd(f), l1.psd(f), f; observation_time = 1.0)
+    σ_network = network_cross_power_std(effective_psd(f, [h1, l1]), f; observation_time = 1.0)
+    @test σ_network ≈ σ_pair ./ abs.(γ) rtol = 1.0e-10
+    @test network_cross_power_std(effective_psd(f, [h1, l1]), f; observation_time = 1.0) ≈
+          gaussian_bin_scale(;
+        effective_psd = effective_psd(f, [h1, l1]),
+        frequencies = f,
+        observation_time_sec = SECONDS_PER_YEAR
+    )
 end
 
 @testset "parity observation is deterministic for the same paths and detectors" begin
