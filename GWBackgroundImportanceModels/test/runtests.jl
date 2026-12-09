@@ -274,6 +274,19 @@ end
     @test analytic ≈ (2 / 5) .* sampled rtol = 1e-12
 end
 
+@testset "BNS importance path: spectrum scales as 1/H0 at fixed Ωm" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    scaled = map((60.0, 67.0, 80.0)) do H0
+        S = forward_model(model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; H0)); average_mode = AnalyticInclination()).spectral_density
+        H0 .* S
+    end
+    @test all(isfinite, scaled[1]) && all(>(0), scaled[1])
+    @test scaled[2] ≈ scaled[1] rtol = 1e-12
+    @test scaled[3] ≈ scaled[1] rtol = 1e-12
+end
+
 @testset "BNS importance path: logjoint is prior plus Gaussian log likelihood" begin
     model = prepared()
     polarization_power = Float64[1.0 1.5; 2.0 2.5]

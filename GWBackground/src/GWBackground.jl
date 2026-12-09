@@ -7,10 +7,10 @@ sampling, redshift grids, and spectral-density forward models. Turing model cons
 
 An [`SGWBCatalog`](@ref) is an in-memory carrier of per-sample source parameters,
 the shared frequency axis, and a `(nfreq, nsamples)` polarization-power matrix
-`|h_+|² + |h_×|²`. PlusCross `waveform_catalog` v1 files are not read. New catalogs
-will be `ReferenceCatalog`s built from `FrequencyDomainWaveforms`.
+`|h_+|² + |h_×|²`. Production catalogs are `ReferenceCatalog`s built from
+`FrequencyDomainWaveforms`.
 
-As loaded the polarization-power matrix is referenced to the **electromagnetic** luminosity distance
+An `SGWBCatalog`'s polarization-power matrix is referenced to the **electromagnetic** luminosity distance
 (before the fiducial `(D_L/D_gw)²` factor). Call
 `GWBackgroundImportanceModels.apply_gw_distance_correction!` at the fiducial propagation before
 preparing an importance model; the log-weights carry the compensating `+2 log Ξ_fid` term

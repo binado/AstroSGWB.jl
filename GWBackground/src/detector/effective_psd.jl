@@ -3,7 +3,9 @@ function _orf_psd_pairwise_weight(
         psds::AbstractMatrix{Float64}
 )
     # orf[i,j,f], psds[f, i] matches Python stacking on axis=-1
-    # Returns g(f) such that network variance V(f)=1/g(f) and effective_psd(f)=sqrt(V(f)).
+    # Returns g(f) = 0.16 Σ_{a<b} γ_ab² / (S_a S_b), where 0.16 = (2/5)² squares the
+    # 2/5 inclination-average prefactor. The network variance is V(f) = 1/g(f) and
+    # effective_psd(f) = sqrt(V(f)).
     nfreq = size(orf, 3)
     n_det = size(orf, 1)
     size(psds, 1) == nfreq || throw(DimensionMismatch("psds row count"))
@@ -33,7 +35,7 @@ Network effective noise spectral density ``S_{\\mathrm{eff}}(f)`` in Hz⁻¹,
 S_{\\mathrm{eff}}(f) = \\left(\\frac{2}{5}\\sqrt{\\sum_{a<b}\\frac{\\gamma_{ab}(f)^2}{S_a(f) S_b(f)}}\\right)^{-1}.
 ```
 
-The factor ``0.16 = (2/5)^2`` is that prefactor squared. Requires at least two detectors.
+Squaring the bracket gives ``S_{\\mathrm{eff}}^{-2} = 0.16\\,\\sum_{a<b}\\gamma_{ab}^2/(S_a S_b)``, where ``0.16 = (2/5)^2``. Requires at least two detectors.
 """
 function effective_psd(
         detectors::AbstractVector{<:Detector},

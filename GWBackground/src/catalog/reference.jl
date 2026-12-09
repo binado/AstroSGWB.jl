@@ -244,7 +244,8 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
     function CatalogModel{C, S, R, W, M, G}(
             intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
             amplitude, redshift, redshift_weights, reference_distance, merger_rate,
-            reweighting, cached_mean, cached_gram
+            reweighting, cached_mean,
+            cached_gram
     ) where {C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
         nsource = size(intensity, 2)
         nfreq, nnode = size(interp_index)
@@ -255,7 +256,8 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, W, M, G}
         length(amplitude) == length(redshift) == length(redshift_weights) == nnode ||
             throw(DimensionMismatch(
                 "amplitude, redshift and redshift_weights must each have $nnode nodes"))
-        reference_distance > 0 || throw(ArgumentError("reference_distance must be positive"))
+        reference_distance > 0 ||
+            throw(ArgumentError("reference_distance must be positive"))
         W <: Union{Nothing, Reweighting} || throw(ArgumentError(
             "reweighting must be nothing or a Reweighting"))
         # Uniform weights are the one case where the contraction is Λ-independent.
@@ -284,8 +286,9 @@ function CatalogModel(
         cache_second_moment::Bool = false,
         cosmology_type::Type{C} = FlatLCDM
 ) where {C <: AbstractCosmology}
-    cache_second_moment && reweighting !== nothing && throw(ArgumentError(
-        "cache_second_moment needs reweighting = nothing: reweighted Gram matrices depend on Λ"))
+    cache_second_moment && reweighting !== nothing &&
+        throw(ArgumentError(
+            "cache_second_moment needs reweighting = nothing: reweighted Gram matrices depend on Λ"))
     minimum_redshift >= catalog.reference_redshift || throw(ArgumentError(
         "the window's lower edge is below the catalog reference redshift"))
     observed = Float64.(collect(frequencies))
@@ -323,12 +326,14 @@ end
 
 # Uniform weights: the contraction does not depend on Λ, so do it once.
 function _uniform_caches(::Nothing, intensity, cache_second_moment)
-    weights = fill(1 / size(intensity, 2), size(intensity, 2))
+    weights = _uniform_weights(intensity)
     mean_intensity = _contract_intensity(intensity, weights)
     gram = cache_second_moment ? _weighted_gram(intensity, weights) : nothing
     return mean_intensity, gram
 end
 _uniform_caches(::Reweighting, intensity, cache_second_moment) = (nothing, nothing)
+
+_uniform_weights(intensity) = fill(1 / size(intensity, 2), size(intensity, 2))
 
 _weighted_gram(intensity, weights) = (intensity .* weights') * transpose(intensity)
 
@@ -375,13 +380,14 @@ function _total_merger_rate(
 end
 
 _mean_intensity(model::CatalogModel, ::Nothing) = model.cached_mean
-_mean_intensity(model::CatalogModel, weights) = _contract_intensity(model.intensity, weights)
+function _mean_intensity(model::CatalogModel, weights)
+    _contract_intensity(model.intensity, weights)
+end
 
 # Gram matrix `A diag(w) Aᵀ`; precomputed for uniform weights when requested.
 function _gram(model::CatalogModel, ::Nothing)
     model.cached_gram === nothing || return model.cached_gram
-    n = size(model.intensity, 2)
-    return _weighted_gram(model.intensity, fill(1 / n, n))
+    return _weighted_gram(model.intensity, _uniform_weights(model.intensity))
 end
 _gram(model::CatalogModel, weights) = _weighted_gram(model.intensity, weights)
 

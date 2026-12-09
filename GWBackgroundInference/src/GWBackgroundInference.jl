@@ -30,6 +30,10 @@ Turing variable creation order. The prior model is embedded with
 construction. A name the callable needs but `prior_model` omits surfaces as a `KeyError`
 on `Λ.name` at the first evaluation, before the sampler burns wall clock.
 
+The production `CatalogModel` path uses [`gwbackground_turing_model`](@ref) instead: it takes
+a `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood` and a prior model, and records
+`total_merger_rate` and `importance_relative_ess` as `:=` sites.
+
 [`forward_model`](@ref) is the single implementation of the forward pass, shared by the
 `@model` body ([`gwbackground_importance_turing_model`](@ref)) and the caller-side synthesis
 of `observed` at the fiducial point. Scoring a point is `Turing.logjoint(model, θ)`;

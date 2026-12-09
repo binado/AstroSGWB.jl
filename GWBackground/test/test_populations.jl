@@ -58,3 +58,21 @@ end
     @test isfinite(dlow)
     @test dlow ≈ 8 * (2 / (2.5 - 1.0))
 end
+
+@testset "COBA logpdf validates its sample columns" begin
+    pop = COBA(OrderedUniformSourceMassPair, (low = 1.0, high = 2.5))
+    samples = rand(MersenneTwister(3), pop, 6)
+    # A requested site that is absent is an error naming it.
+    @test_throws ArgumentError logpdf(pop, Base.structdiff(samples, (; spin_2z = nothing)))
+    # A requested mass site needs both mass columns.
+    @test_throws ArgumentError logpdf(
+        pop, Base.structdiff(samples, (; source_frame_mass_2 = nothing));
+        sites = (:source_frame_mass_1,))
+    # Requested columns of different lengths are an error, not a silent truncation.
+    @test_throws DimensionMismatch logpdf(
+        pop, merge(samples, (; spin_1z = samples.spin_1z[1:3])))
+    # Unrequested columns may be absent or ragged.
+    only_spin = logpdf(pop, (; spin_1z = samples.spin_1z); sites = (:spin_1z,))
+    @test length(only_spin) == 6 && all(isfinite, only_spin)
+    @test_throws ArgumentError logpdf(pop, samples; sites = ())
+end

@@ -143,8 +143,39 @@ end
     source = (mass_1 = 30.0, mass_2 = 25.0, luminosity_distance = 500.0)
     generator = TaylorF2()
     @test waveform_parameters(source, generator).theta_jn == 0.0
-    @test waveform_parameters(merge(source, (inclination = 0.7,)), generator).theta_jn == 0.7
+    @test waveform_parameters(merge(source, (inclination = 0.7,)), generator).theta_jn ==
+          0.7
     @test_throws ArgumentError waveform_parameters(
         merge(source, (spin_1z = 0.1,)), generator)
     @test_throws ArgumentError GWBackground._event_sky(source)
+end
+
+@testset "population catalogue rejects incomplete files" begin
+    header(columns) = join(columns, ",")
+    full = ["distance", "right_ascension", "declination", "polarization_angle",
+        "source_frame_mass_1", "source_frame_mass_2"]
+    function write_csv(columns)
+        path = tempname() * ".csv"
+        open(path, "w") do io
+            println(io, header(columns))
+            println(io, join(fill("1.0", length(columns)), ","))
+        end
+        return path
+    end
+    # A missing sky or distance column names itself.
+    for dropped in ("distance", "right_ascension", "declination", "polarization_angle")
+        path = write_csv(filter(!=(dropped), full))
+        @test_throws ArgumentError read_population_file(path)
+        rm(path)
+    end
+    # Only one mass of the pair is not a mass pair.
+    path = write_csv(filter(!=("source_frame_mass_2"), full))
+    @test_throws ArgumentError read_population_file(path)
+    rm(path)
+    # Unsorted columns come back sorted and with `distance` renamed.
+    path = write_csv(reverse(full))
+    catalogue = read_population_file(path)
+    @test collect(keys(catalogue)) == sort(collect(keys(catalogue)))
+    @test haskey(catalogue, :luminosity_distance) && !haskey(catalogue, :distance)
+    rm(path)
 end

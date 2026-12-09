@@ -84,6 +84,8 @@ function Random.rand(pop::COBA, n::Integer)
     return rand(Random.default_rng(), pop, n)
 end
 
+const _COBA_MASS_SITES = (:source_frame_mass_1, :source_frame_mass_2)
+
 """
     logpdf(pop::COBA, samples; sites=COBA_SITES) -> Vector
 
@@ -97,8 +99,7 @@ function Distributions.logpdf(
 )
     n = _coba_sample_count(samples, sites)
     out = nothing
-    mass_sites = (:source_frame_mass_1, :source_frame_mass_2)
-    if any(site -> site in sites, mass_sites)
+    if any(site -> site in sites, _COBA_MASS_SITES)
         m1 = samples.source_frame_mass_1
         m2 = samples.source_frame_mass_2
         mass_lp = [logpdf(pop.mass, (m1[i], m2[i])) for i in 1:n]
@@ -127,9 +128,23 @@ function Distributions.logpdf(
     return out === nothing ? zeros(Float64, n) : out
 end
 
-function _coba_sample_count(samples::NamedTuple, sites)
+# `COBA`'s two mass sites are one joint, so a request for either needs both columns.
+function _coba_required_columns(sites)
+    needed = Symbol[]
     for site in sites
-        haskey(samples, site) && return length(getfield(samples, site))
+        append!(needed, site in _COBA_MASS_SITES ? _COBA_MASS_SITES : (site,))
     end
-    throw(ArgumentError("samples have none of the requested sites"))
+    return unique(needed)
+end
+
+function _coba_sample_count(samples::NamedTuple, sites)
+    needed = _coba_required_columns(sites)
+    isempty(needed) && throw(ArgumentError("sites must name at least one COBA site"))
+    missing_sites = filter(site -> !haskey(samples, site), needed)
+    isempty(missing_sites) || throw(ArgumentError(
+        "samples are missing requested COBA sites: $(join(missing_sites, ", "))"))
+    lengths = unique(length(getfield(samples, site)) for site in needed)
+    length(lengths) == 1 || throw(DimensionMismatch(
+        "requested COBA site columns have different lengths: $(sort(lengths))"))
+    return only(lengths)
 end

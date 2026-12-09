@@ -6,7 +6,12 @@ using GWBackground:
                     FlatWCDM,
                     OrderedUniformSourceMassPair,
                     Reweighting,
+                    JULIAN_YEAR_SEC,
                     ReferenceCatalog,
+                    E,
+                    hubble_distance,
+                    phinney_kernel,
+                    propagation_distance_ratio,
                     importance_relative_ess,
                     intensity_second_moment,
                     luminosity_distance,
@@ -200,8 +205,7 @@ end
     # Observed band above the catalog band.
     @test_throws ArgumentError CatalogModel(
         catalog; frequencies = [20.0, 320.0], num_redshift_nodes = 4,
-        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0,
-        )
+        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0)
     # A reweighted model cannot cache the Λ-independent Gram matrix.
     @test_throws ArgumentError _model(
         catalog; log_prob = (x, Λ) -> zeros(2), cache_second_moment = true)
@@ -215,8 +219,7 @@ end
     # A rate callable of the wrong length is caught.
     bad_rate = CatalogModel(
         catalog; frequencies = [20.0, 40.0], num_redshift_nodes = 4,
-        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0,
-        )
+        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0)
     @test_throws DimensionMismatch spectral_density(bad_rate, _Λ)
 end
 
@@ -235,4 +238,40 @@ end
     @test intensity_second_moment(cached, _Λ) == intensity_second_moment(plain, _Λ)
     @test importance_relative_ess(plain, _Λ) == 1.0
     @test importance_relative_ess(zero_weights, _Λ) ≈ 1.0
+end
+
+@testset "propagation distance ratio and Phinney kernel" begin
+    z = [0.0, 0.5, 2.0]
+    # Without Ξ₀ the propagation is GR, so the ratio is one.
+    @test propagation_distance_ratio(z, (; H0 = 70.0)) == ones(3)
+    Λ = (; Ξ₀ = 1.5, Ξₙ = 2.0)
+    @test propagation_distance_ratio(z, Λ) ≈ 1.5 .+ (1 - 1.5) ./ (1 .+ z) .^ 2
+    # At z = 0 the ratio is exactly one for any Ξₙ.
+    @test propagation_distance_ratio([0.0], (; Ξ₀ = 1.7, Ξₙ = 3.0)) == [1.0]
+    # The kernel is the documented closed form, linear in the rate.
+    cosmology = FlatLCDM(67.66, 0.3)
+    rate = [100.0, 200.0, 50.0]
+    ratio = propagation_distance_ratio(z, Λ)
+    kernel = phinney_kernel(z, rate, ratio, cosmology, 500.0)
+    expected = [1.0e-9 / JULIAN_YEAR_SEC * 4π * hubble_distance(cosmology) * 500.0^2 *
+                rate[i] / ((1 + z[i])^3 * E(cosmology, z[i]) * ratio[i]^2) for i in 1:3]
+    @test kernel ≈ expected rtol = 1e-13
+    @test phinney_kernel(z, 2 .* rate, ratio, cosmology, 500.0) ≈ 2 .* kernel
+end
+
+@testset "log-frequency interpolation table" begin
+    reference = log.([10.0, 20.0, 40.0, 80.0])
+    query = reshape(log.([10.0, 15.0, 40.0, 80.0, 100.0]), 5, 1)
+    indices, fractions = GWBackground._precompute_log_interp(query, reference)
+    # Interior and edge points interpolate; a query above the top is flagged with index 0.
+    @test indices[:, 1] == [1, 1, 3, 3, 0]
+    @test fractions[1, 1] == 0.0
+    @test fractions[2, 1] ≈ (log(15.0) - log(10.0)) / (log(20.0) - log(10.0))
+    @test fractions[3, 1] == 0.0
+    @test fractions[4, 1] == 1.0
+    @test fractions[5, 1] == 0.0
+    # A query below the bottom clamps to the first bin rather than extrapolating.
+    below, below_fraction = GWBackground._precompute_log_interp(
+        reshape([log(5.0)], 1, 1), reference)
+    @test below[1, 1] == 1 && below_fraction[1, 1] == 0.0
 end

@@ -54,7 +54,8 @@ const _AVERAGE_MODE_BY_CONFIG_NAME = Dict(
 """
     average_mode_type(name::AbstractString) -> Type{<:AbstractAverageMode}
 
-Resolve a config/TOML averaging-mode name to a concrete subtype.
+Resolve an averaging-mode name (`"analytic_inclination"`, `"catalog_inclination"`, matching
+astrogwb's `AverageMode` literals) to a concrete subtype.
 """
 function average_mode_type(name::AbstractString)
     M = get(_AVERAGE_MODE_BY_CONFIG_NAME, String(name), nothing)
