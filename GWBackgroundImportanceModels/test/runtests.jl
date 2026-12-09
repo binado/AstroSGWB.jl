@@ -5,7 +5,7 @@ using GWBackgroundInference
 using BackgroundCosmology
 using ADTypes: AutoForwardDiff, AutoEnzyme
 using DataInterpolations: LinearInterpolation
-using Distributions: Uniform
+using Distributions: Normal, Uniform, logpdf
 using Enzyme
 using ForwardDiff
 using LogDensityProblems
@@ -252,6 +252,68 @@ end
     @test isfinite(Turing.logjoint(unconditioned, FIDUCIALS))
     @test Set(Symbol.(keys(Turing.DynamicPPL.VarInfo(unconditioned)))) ==
           Set(keys(FIDUCIALS))
+end
+
+@testset "BNS importance path: forward_model is multiplicative in R₀" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    for mode in (AnalyticInclination(), CatalogInclination())
+        base = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode).spectral_density
+        doubled = forward_model(model, polarization_power, SAMPLES,
+            merge(FIDUCIALS, (; R₀ = 2 * FIDUCIALS.R₀)); average_mode = mode).spectral_density
+        @test all(isfinite, base)
+        @test all(>(0), base)
+        @test doubled ≈ 2 .* base rtol = 1e-12
+    end
+    # The two inclination conventions differ by the analytic 2/5 factor.
+    analytic = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = AnalyticInclination()).spectral_density
+    sampled = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+        average_mode = CatalogInclination()).spectral_density
+    @test analytic ≈ (2 / 5) .* sampled rtol = 1e-12
+end
+
+@testset "BNS importance path: logjoint is prior plus Gaussian log likelihood" begin
+    model = prepared()
+    polarization_power = Float64[1.0 1.5; 2.0 2.5]
+    frequencies = [20.0, 40.0]
+    observation_time = 1.5
+    prior = (
+        H0 = Uniform(20.0, 140.0),
+        Ωm = Uniform(0.05, 0.95),
+        Ξ₀ = Uniform(0.5, 5.0),
+        Ξₙ = Uniform(0.0, 3.0),
+        γ = Uniform(0.5, 10.0),
+        κ = Uniform(0.05, 10.0),
+        zpeak = Uniform(0.05, 10.0),
+        R₀ = Uniform(10.0, 1000.0)
+    )
+    for mode in (AnalyticInclination(), CatalogInclination())
+        signal = forward_model(model, polarization_power, SAMPLES, FIDUCIALS;
+            average_mode = mode).spectral_density
+        # Scale the noise to the signal. An arbitrary PSD puts the log likelihood where
+        # this identity tests floating-point noise instead of the model.
+        unit_scale = GWBackground.gaussian_bin_scale(;
+            effective_psd = ones(2), frequencies, observation_time)
+        effective_psd = signal ./ unit_scale
+        scale = GWBackground.gaussian_bin_scale(;
+            effective_psd, frequencies, observation_time)
+        @test scale ≈ signal rtol = 1e-10
+        observed = signal .+ 0.3 .* scale
+        turing_model = gwbackground_importance_turing_model(
+            model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
+            frequencies, effective_psd, observation_time, mode)
+        expected = sum(logpdf(prior[k], FIDUCIALS[k]) for k in keys(prior)) +
+                   sum(logpdf.(Normal.(signal, scale), observed))
+        @test Turing.logjoint(turing_model, FIDUCIALS) ≈ expected rtol = 1e-10
+        # A mismatched convention moves the score: the constant-factor bias is detectable.
+        other = mode isa AnalyticInclination ? CatalogInclination() : AnalyticInclination()
+        mismatched = gwbackground_importance_turing_model(
+            model, polarization_power, SAMPLES, bns_hyperprior(prior), observed,
+            frequencies, effective_psd, observation_time, other)
+        @test !isapprox(Turing.logjoint(mismatched, FIDUCIALS), expected; rtol = 1e-6)
+    end
 end
 
 @testset "Enzyme gradient matches ForwardDiff on BNS Turing model" begin

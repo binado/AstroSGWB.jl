@@ -10,7 +10,10 @@ md"""
 
 In this notebook, we perform Bayesian inference on the cosmological and astrophysical parameters that play into the gravitational-wave background of stellar-mass compact binary coalescences (CBCs) such as neutron stars or black holes.
 
-To properly run the notebook, you must specify a path to a catalog HDF5 file containing the intrinsic parameter samples of the CBC population as well as the associated waveforms.
+This notebook is the only MCMC entry point and reads no configuration file: every setting lives in the configuration cell below.
+
+!!! warning "Placeholder catalog"
+    The reference catalog built below is a two-source toy with a flat intensity, there so the notebook runs end to end. Replace its `intensity` (for example with `polarization_power` from a `FrequencyDomainWaveforms` generator, via the `ReferenceCatalog(frequencies, generator, samples; ...)` constructor) before drawing physical conclusions.
 """
 
 # ╔═╡ 9a4b3c2d-5f6e-4b7a-8c1d-2e3f4a5b6c7d
@@ -21,27 +24,19 @@ end
 
 # ╔═╡ a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d
 md"""
-## Importance model
+## Catalog model
 
-Inference requires an importance adapter, parametrized by a vector ``\Lambda``, which
-characterizes the distribution of the intrinsic parameters ``p(\theta | \Lambda)``.
+The spectrum is a `CatalogModel` built from a face-on `ReferenceCatalog` and scored by
+`gwbackground_turing_model` on a `DiagonalGaussianLikelihood`. The catalog is face-on, so the model applies the `2/5` inclination average itself and there is no average mode to choose.
 
-The canonical adapter is `BNSMadauDickinsonImportanceModel{C, P}` from
-`GWBackgroundImportanceModels`. The entire inference contract is that the prepared model is
-**callable**:
-
-- **`model(Λ, samples) -> (rate, log_weights)`** — inlines the redshift log-ratio, importance weights, and rate normalization. For this BNS population the Λ-independent mass/spin/tidal priors cancel exactly, so only the redshift + distance/propagation terms survive.
-
-Hyperparameter *names* are declared by `bns_hyperprior`
-(and the hyperprior distributions below): a name the
-model reads but the prior omits throws a `KeyError` on `Λ.name` at the first evaluation.
+Hyperparameter *names* are declared by the prior `@model` in the sampling cell, whose `~` sites fix the variable creation order. Fixing a hyperparameter is Turing conditioning (`model | fixed`), so the chain carries exactly the sampled variables.
 """
 
 # ╔═╡ b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e
 md"""
 ## Configuration
 
-Edit runtime settings here: `catalog_path`, detectors, observation time, merger rate, fiducials, `hyperprior_dists` / `hyperprior`, sampler (`nsamples`, `nadapts`, `ad_backend`, `nchains`), output paths, and `DEBUG`.
+Edit runtime settings here: detectors, observation time, fiducials, `hyperprior`, `sample_only`, sampler (`nsamples`, `nadapts`, `ad_backend`, `nchains`), output paths, and `DEBUG`.
 """
 
 # ╔═╡ c3d4e5f6-a7b8-4c9d-0e1f-2a3b4c5d6e7f
@@ -64,7 +59,6 @@ begin
 
     _repo_root = normpath(joinpath(@__DIR__, ".."))
 
-    catalog_path = joinpath(_repo_root, "catalog.h5")
     detnames = [:S1, :R1, :C1]
     detectors = map(Detector ∘ string, detnames)
     sample_only = (:H0,)
@@ -75,12 +69,6 @@ begin
 
     local_merger_rate = 161.0 # Matches COBA simulations
     observation_time = 1.0
-
-    # Analysis band (Hz). The catalog carries no band information: slice
-    # `frequencies` and the rows of `polarization_power` with this cut before computing the
-    # effective PSD. Matches the generator band of the production catalog.
-    minimum_frequency = 2.0
-    maximum_frequency = 4096.0
 
     output_dir = joinpath(_repo_root, "chains")
     output_prefix = "chains"
@@ -93,41 +81,19 @@ begin
         nchains = 0
     )
 
-    cosmology_parameters = (;
-        H0 = 67.66,
-        Ωm = 0.3096,
-        Ξ₀ = 1.0,
-        Ξₙ = 1.91
-    )
-    fiducials = (;
-        cosmology_parameters...,
-        γ = 2.7,
-        κ = 3.0,
-        zpeak = 2.0,
-        # S7: the local merger rate (Gpc^-3 yr^-1) is an ordinary hyperparameter read as
-        # `Λ.R₀`, not a prepare-time keyword. The MCMC cell pins it at this fiducial by
-        # conditioning; name it in `sample_only` to sample it.
-        R₀ = local_merger_rate
-    )
+    # The local merger rate R₀ (Gpc^-3 yr^-1) is an ordinary hyperparameter read as
+    # `Λ.R₀`. It is pinned at its fiducial by conditioning unless named in `sample_only`.
+    fiducials = (; H0 = 67.66, Ωm = 0.3096, R₀ = local_merger_rate)
 
-    # Edit hyperprior bounds here (order: cosmology, then population). Distributions live
-    # here; `bns_hyperprior` declares the `~` layout.
-    hyperprior_dists = (
+    # The prior declares every hyperparameter the catalog model reads.
+    hyperprior = (
         H0 = Uniform(20.0, 140.0),
         Ωm = Uniform(0.05, 0.95),
-        Ξ₀ = Uniform(0.5, 5.0),
-        Ξₙ = Uniform(0.3, 3.0),
-        γ = Uniform(0.5, 10.0),
-        κ = Uniform(0.05, 10.0),
-        zpeak = Uniform(0.05, 10.0),
         R₀ = Uniform(10.0, 1000.0)
     )
-    hyperprior = hyperprior_dists
-
-    # Defining cosmology and propagation. Background expansion `C` and GW propagation `P`
-    # are orthogonal axes (use `GR` for standard propagation).
-    C = FlatLCDM
-    P = ModifiedPropagation
+    unknown = setdiff(sample_only, keys(hyperprior))
+    isempty(unknown) ||
+        throw(ArgumentError("sample_only names unknown hyperparameters: $(unknown)"))
 
     nchains = sampler.nchains > 0 ? sampler.nchains : num_threads
 end
@@ -161,9 +127,6 @@ begin
         maximum_redshift = 4.0,
         target_matches_proposal = true
     )
-    samples = (redshift = [reference_redshift, 0.2],)
-    polarization_power = reference.intensity
-    resolved_average_mode = AnalyticInclination()
     npair = length(detector_pairs(Network(detectors)))
     signal = let
         provisional = DiagonalGaussianLikelihood(
@@ -174,42 +137,15 @@ begin
     pair_likelihood = DiagonalGaussianLikelihood(
         model, detectors, frequencies, signal; observation_time)
     eff_psd = effective_psd(detectors, frequencies)
-    # S2: the prior declares the hyperparameter names; there is no model to ask.
-    order = keys(hyperprior_dists)
-    @info order
-    sample_only_tup = sample_only === nothing ? nothing : Tuple(sample_only)
-
-    @info "catalog loaded" n_frequency_bins=length(frequencies) n_proposal_samples=length(
-        samples.redshift,
-    )
+    @info "toy reference catalog built" n_frequency_bins=length(frequencies) n_sources=size(
+        reference.intensity, 2)
 
     mkpath(output_dir)
     timestamp = format(now(), "yyyymmdd-HHMMSS")
     det_suffix = join((d.name for d in detectors), ",")
-    params_suffix = sample_only === nothing ? "all" : join(sample_only, "-")
+    params_suffix = join(sample_only, "-")
     base = "$(output_prefix)-$(params_suffix)-det=$(det_suffix)-seed$(seed)-$(timestamp)"
     output_nc = joinpath(output_dir, "$base.nc")
-    output_toml = joinpath(output_dir, "$base.toml")
-
-    # Reproducible record of this run's settings, dumped on a successful run.
-    run_config = MCMCConfig(
-        4,
-        catalog_path,
-        string.(detnames),
-        seed,
-        observation_time,
-        SamplerConfig(
-            sampler.nsamples,
-            sampler.nadapts,
-            sampler.target_acceptance,
-            sampler.ad_backend,
-            sampler.nchains
-        ),
-        Dict{Symbol, Float64}(k => Float64(v) for (k, v) in pairs(fiducials)),
-        sample_only_tup === nothing ? nothing : collect(Symbol, sample_only_tup),
-        output_dir,
-        output_prefix
-    )
 
     nothing
 end
@@ -267,13 +203,11 @@ begin
     initial_params = fill(InitFromPrior(), nchains)
     adtype = resolve_adtype(sampler.ad_backend)
 
-    @info "starting NUTS" nadapts=sampler.nadapts nsamples=sampler.nsamples target_acceptance=sampler.target_acceptance ad_backend=sampler.ad_backend sample_only=sample_only_tup
-    # S3: the prior model declares every hyperparameter name; fixing one is conditioning
+    @info "starting NUTS" nadapts=sampler.nadapts nsamples=sampler.nsamples target_acceptance=sampler.target_acceptance ad_backend=sampler.ad_backend sample_only
+    # The prior model declares every hyperparameter name; fixing one is conditioning
     # (`model | fixed`), so the chain carries exactly the sampled variables by
     # construction. `R₀` is pinned at its fiducial unless named in `sample_only`.
-    sampled_prior = sample_only_tup === nothing ?
-                    Base.structdiff(hyperprior, (; R₀ = hyperprior.R₀)) :
-                    NamedTuple{sample_only_tup}(hyperprior)
+    sampled_prior = NamedTuple{Tuple(sample_only)}(hyperprior)
     @model function catalog_prior(dists)
         H0 ~ dists.H0
         Ωm ~ dists.Ωm
@@ -281,7 +215,7 @@ begin
         return (; H0, Ωm, R₀)
     end
     prior_model = catalog_prior(hyperprior)
-    fixed = Base.structdiff((; H0 = fiducials.H0, Ωm = fiducials.Ωm, R₀ = fiducials.R₀), sampled_prior)
+    fixed = Base.structdiff(fiducials, sampled_prior)
     turing_model = gwbackground_turing_model(pair_likelihood, prior_model) | fixed
     nuts = Turing.NUTS(
         sampler.nadapts,
@@ -323,8 +257,6 @@ begin
         # Unicode hyperparameter names become ASCII at the file boundary only.
         idata = InferenceObjects.convert_to_inference_data(rename_posterior_for_netcdf(write_chain))
         InferenceObjects.to_netcdf(idata, output_nc)
-        @info "writing run config to TOML" path = output_toml
-        save_config(run_config, output_toml)
         @info "done"
     else
         @info "skipping netCDF save (no chain; DEBUG mode)"
@@ -372,9 +304,6 @@ begin
     using GWBackground:
                         Detector,
                         effective_psd,
-                        average_mode,
-                        AnalyticInclination,
-                        CatalogInclination,
                         CatalogModel,
                         DiagonalGaussianLikelihood,
                         FlatLCDM,
@@ -385,17 +314,8 @@ begin
                         mean_cross_power,
                         spectral_density,
                         Ωgw
-    using GWBackgroundImportanceModels:
-                                        prepare_bns_madau_dickinson_model,
-                                        bns_hyperprior,
-                                        ModifiedPropagation,
-                                        apply_gw_distance_correction,
-                                        propagation
     using GWBackgroundInference: gwbackground_turing_model,
-                                 gwbackground_importance_turing_model,
-                                 forward_model,
                                  rename_posterior_for_netcdf
-    using GWBackgroundInference: MCMCConfig, SamplerConfig, save_config
     using Distributions: Uniform
     using InferenceObjects: InferenceObjects
     # `to_netcdf` lives in InferenceObjects' NCDatasets extension, which only

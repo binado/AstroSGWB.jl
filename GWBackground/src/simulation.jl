@@ -23,11 +23,12 @@ struct BackgroundDraw
 end
 
 function _event_sky(source::NamedTuple)
-    return (
-        get(source, :right_ascension, 0.0),
-        get(source, :declination, 0.0),
-        get(source, :polarization_angle, 0.0)
-    )
+    for key in (:right_ascension, :declination, :polarization_angle)
+        haskey(source, key) || throw(ArgumentError(
+            "source is missing the `$key` column; sky position and polarization angle " *
+            "are required (a default would silently collapse the sky distribution)"))
+    end
+    return (source.right_ascension, source.declination, source.polarization_angle)
 end
 
 """

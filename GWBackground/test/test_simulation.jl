@@ -137,3 +137,14 @@ end
     rm(hdf5_path)
     rm(dup_csv)
 end
+
+@testset "missing source columns are errors, not defaults" begin
+    using GWBackground: waveform_parameters
+    source = (mass_1 = 30.0, mass_2 = 25.0, luminosity_distance = 500.0)
+    generator = TaylorF2()
+    @test waveform_parameters(source, generator).theta_jn == 0.0
+    @test waveform_parameters(merge(source, (inclination = 0.7,)), generator).theta_jn == 0.7
+    @test_throws ArgumentError waveform_parameters(
+        merge(source, (spin_1z = 0.1,)), generator)
+    @test_throws ArgumentError GWBackground._event_sky(source)
+end

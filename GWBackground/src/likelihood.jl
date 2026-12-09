@@ -22,6 +22,9 @@ function _pair_layout(detectors, frequencies, observed, observation_time)
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("likelihood requires at least two detectors"))
+    names = [detector.name for detector in network.detectors]
+    allunique(names) ||
+        throw(ArgumentError("detector names must be unique; got $(names)"))
     by_name = Dict(detector.name => detector for detector in network.detectors)
     frequencies = Float64.(collect(frequencies))
     npair = length(pair_list)
@@ -39,6 +42,11 @@ function _pair_layout(detectors, frequencies, observed, observation_time)
             observation_time
         )
     end
+    all(isfinite, sigma) && all(>(0), sigma) || throw(ArgumentError(
+        "pair noise standard deviations must be finite and positive; check the detector " *
+        "PSDs over the frequency grid"))
+    all(isfinite, observed) ||
+        throw(ArgumentError("observed cross powers must be finite"))
     variance = sigma .^ 2
     inv_variance = inv.(variance)
     log_norm = -0.5 * (sum(log, variance) + length(variance) * log(2π))
@@ -147,7 +155,10 @@ end
 
 function _log_density(mean::AbstractVector, observed::AbstractVector, cov::AbstractMatrix)
     residual = observed .- mean
-    factor = cholesky(Symmetric(cov))
+    factor = cholesky(Symmetric(cov); check = false)
+    # A covariance that is not positive definite is a point the sampler should reject,
+    # not an exception that aborts the chain.
+    issuccess(factor) || return oftype(float(sum(residual)), -Inf)
     whitened = factor.L \ residual
     log_det = 2 * sum(log, diag(factor.L))
     return -0.5 * (sum(abs2, whitened) + log_det + length(mean) * log(2π))
@@ -205,8 +216,10 @@ end
 """
     amplitude_weights(likelihood::DiagonalGaussianLikelihood, Λ)
 
-Weights of the inverse-variance unbiased amplitude estimator. Refused for a dense
-covariance, which is not known to stay multiplicative in one amplitude.
+Weights of the inverse-variance unbiased estimator of an overall amplitude multiplying
+the mean spectrum. A standalone diagnostic: the Turing models do not use it. Defined only
+for the diagonal likelihood, because a dense covariance built from the second moment does
+not scale with that amplitude in the same way.
 """
 function amplitude_weights(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple)
     mean = _flatten(mean_cross_power(likelihood, Λ))
@@ -245,6 +258,9 @@ function cross_correlation_estimator(
     pair_list = detector_pairs(network)
     isempty(pair_list) &&
         throw(ArgumentError("cross_correlation_estimator requires at least two detectors"))
+    names = [detector.name for detector in network.detectors]
+    allunique(names) ||
+        throw(ArgumentError("detector names must be unique; got $(names)"))
     by_name = Dict(detector.name => detector for detector in network.detectors)
     frequencies = Float64.(collect(frequencies))
     size(pair_spectral_density) == (length(pair_list), length(frequencies)) ||

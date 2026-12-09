@@ -1,9 +1,24 @@
 # Reference-catalog spectrum. The redshift integral is Gauss–Legendre in the scale
 # factor, and the intensity is rescaled in log frequency from a face-on catalog.
 
-"""Kish effective sample size as a fraction of the draw count."""
+# NaN or +Inf log weights are bugs in the target density, not a statistical property of
+# the sample. `-Inf` (a draw outside the target's support) is legitimate.
+function _check_log_weights(log_weights::AbstractVector{<:Real})
+    for (index, value) in pairs(log_weights)
+        (isnan(value) || value == Inf) && throw(ArgumentError(
+            "log importance weight $index is $value; the target density must return " *
+            "finite values or -Inf"))
+    end
+    return log_weights
+end
+
+"""
+Kish effective sample size as a fraction of the draw count. Zero when every draw lies
+outside the target's support (all `-Inf`); NaN or `+Inf` log weights throw.
+"""
 function relative_ess(log_weights::AbstractVector{<:Real})
     isempty(log_weights) && throw(ArgumentError("log_weights must not be empty"))
+    _check_log_weights(log_weights)
     offset = maximum(log_weights)
     isfinite(offset) || return zero(float(eltype(log_weights)))
     weights = exp.(log_weights .- offset)
@@ -23,6 +38,41 @@ struct ReferenceCatalog{S <: NamedTuple}
     proposal_log_prob::Vector{Float64}
     reference_redshift::Float64
     reference_distance::Float64
+
+    function ReferenceCatalog(
+            frequencies::Vector{Float64},
+            intensity::Matrix{Float64},
+            intrinsic::S,
+            proposal_log_prob::Vector{Float64},
+            reference_redshift::Float64,
+            reference_distance::Float64
+    ) where {S <: NamedTuple}
+        length(frequencies) >= 2 ||
+            throw(ArgumentError("reference frequencies must contain at least two points"))
+        all(isfinite, frequencies) && all(>(0), frequencies) ||
+            throw(ArgumentError("reference frequencies must be finite and positive"))
+        all(k -> frequencies[k] > frequencies[k - 1], 2:length(frequencies)) ||
+            throw(ArgumentError("reference frequencies must be strictly increasing"))
+        size(intensity, 1) == length(frequencies) ||
+            throw(DimensionMismatch("intensity rows must match the frequency grid"))
+        all(isfinite, intensity) && all(>=(0), intensity) ||
+            throw(ArgumentError("intensity must be finite and non-negative"))
+        nsource = size(intensity, 2)
+        length(proposal_log_prob) == nsource ||
+            throw(DimensionMismatch("proposal_log_prob must have one entry per source"))
+        all(x -> isfinite(x), proposal_log_prob) ||
+            throw(ArgumentError("proposal_log_prob must be finite"))
+        for values in intrinsic
+            length(values) == nsource ||
+                throw(DimensionMismatch("intrinsic columns must have one entry per source"))
+        end
+        isfinite(reference_redshift) && reference_redshift >= 0 ||
+            throw(ArgumentError("reference_redshift must be finite and non-negative"))
+        isfinite(reference_distance) && reference_distance > 0 ||
+            throw(ArgumentError("reference_distance must be finite and positive"))
+        return new{S}(frequencies, intensity, intrinsic, proposal_log_prob,
+            reference_redshift, reference_distance)
+    end
 end
 
 function ReferenceCatalog(;
@@ -34,26 +84,8 @@ function ReferenceCatalog(;
         reference_distance::Real
 )
     frequencies = Float64.(collect(frequencies))
-    intensity = Float64.(intensity)
+    intensity = Matrix{Float64}(intensity)
     proposal_log_prob = Float64.(collect(proposal_log_prob))
-    length(frequencies) >= 2 ||
-        throw(ArgumentError("reference frequencies must contain at least two points"))
-    all(>(0), frequencies) ||
-        throw(ArgumentError("reference frequencies must be positive"))
-    all(k -> frequencies[k] > frequencies[k - 1], 2:length(frequencies)) ||
-        throw(ArgumentError("reference frequencies must be strictly increasing"))
-    size(intensity, 1) == length(frequencies) ||
-        throw(DimensionMismatch("intensity rows must match the frequency grid"))
-    nsource = size(intensity, 2)
-    length(proposal_log_prob) == nsource ||
-        throw(DimensionMismatch("proposal_log_prob must have one entry per source"))
-    for values in intrinsic
-        length(values) == nsource ||
-            throw(DimensionMismatch("intrinsic columns must have one entry per source"))
-    end
-    reference_redshift >= 0 ||
-        throw(ArgumentError("reference_redshift must be non-negative"))
-    reference_distance > 0 || throw(ArgumentError("reference_distance must be positive"))
     return ReferenceCatalog(
         frequencies, intensity, intrinsic, proposal_log_prob,
         Float64(reference_redshift), Float64(reference_distance)
@@ -64,7 +96,9 @@ end
     ReferenceCatalog(frequencies, generator, samples; kwargs...)
 
 Generate face-on intensities with `polarization_power`. `samples` holds the
-intrinsic columns. The waveforms sit at `reference_redshift`, at the
+intrinsic columns, whose masses must be **detector-frame at `reference_redshift`**:
+`CatalogModel` rescales the template by `(1+z)/(1+z_ref)`, so source-frame masses would
+mis-set it. The waveforms sit at `reference_redshift`, face-on (`theta_jn = 0`), at the
 gravitational-wave luminosity distance `Ξ(z) d_L(z)`.
 """
 function ReferenceCatalog(
@@ -79,6 +113,8 @@ function ReferenceCatalog(
 )
     isempty(samples) && throw(ArgumentError("samples must contain at least one column"))
     nsource = length(first(samples))
+    all(column -> length(column) == nsource, samples) ||
+        throw(DimensionMismatch("all sample columns must have the same length"))
     distance = luminosity_distance(cosmology, reference_redshift) *
                _distance_ratio(reference_redshift, Ξ₀, Ξₙ)
     sources = map(1:nsource) do index
@@ -167,8 +203,14 @@ end
 
 Spectral density of a [`ReferenceCatalog`](@ref) on an observed frequency grid.
 `merger_rate(redshift, Λ)` returns the source-frame rate density in Gpc⁻³ yr⁻¹.
-`log_prob(intrinsic, Λ)` returns one target log density per draw. Omit it when
-the target is the proposal (`target_matches_proposal = true`).
+`log_prob(intrinsic, Λ)` returns one target log density per draw. Pass exactly one of
+`log_prob` or `target_matches_proposal = true` (the target is the proposal).
+
+The catalog is face-on, so the spectrum applies the `2/5` inclination average itself.
+Observed frequencies must lie inside the catalog band. At redshift `z` the catalog is
+queried at `f (1+z)/(1+z_ref)`, and nodes whose query exceeds the top catalog frequency
+contribute exactly zero: that truncation is intended for high redshift, so choose a catalog
+band that covers the observed band redshifted over the window.
 """
 struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, L}
     intensity::Matrix{Float64}
@@ -204,6 +246,8 @@ function CatalogModel(
         throw(ArgumentError("observed frequencies must be non-empty and positive"))
     minimum(observed) >= catalog.frequencies[1] || throw(ArgumentError(
         "observed frequencies must be >= catalog minimum frequency $(catalog.frequencies[1])"))
+    maximum(observed) <= catalog.frequencies[end] || throw(ArgumentError(
+        "observed frequencies must be <= catalog maximum frequency $(catalog.frequencies[end])"))
     redshift, weights = _scale_factor_quadrature(
         minimum_redshift, maximum_redshift, num_redshift_nodes)
     scale = @. (1 + redshift) / (1 + catalog.reference_redshift)
@@ -227,8 +271,15 @@ end
 
 function _log_weights(model::CatalogModel, Λ::NamedTuple)
     model.log_prob === nothing && return zeros(length(model.proposal_log_prob))
-    return model.log_prob(model.intrinsic, Λ) .- model.proposal_log_prob
+    target = model.log_prob(model.intrinsic, Λ)
+    length(target) == length(model.proposal_log_prob) || throw(DimensionMismatch(
+        "log_prob returned $(length(target)) values for " *
+        "$(length(model.proposal_log_prob)) draws"))
+    return _check_log_weights(target .- model.proposal_log_prob)
 end
+
+# Self-normalized weights `exp(log w) / n`, shared by the spectrum and the second moment.
+_draw_weights(log_weights) = exp.(log_weights) ./ length(log_weights)
 
 function _cosmology(::CatalogModel{C}, Λ::NamedTuple) where {C <: AbstractCosmology}
     return cosmology(C, Λ)
@@ -255,8 +306,7 @@ function _total_merger_rate(
 end
 
 function _mean_intensity(model::CatalogModel, log_weights)
-    weights = exp.(log_weights) ./ length(log_weights)
-    return _contract_intensity(model.intensity, weights)
+    return _contract_intensity(model.intensity, _draw_weights(log_weights))
 end
 
 function _node_intensity(model::CatalogModel, mean_intensity)
@@ -320,17 +370,24 @@ function _second_moment_from_weights(
     return INCLINATION_RAW_SECOND_MOMENT .* moment
 end
 
+function _kernel_state(model::CatalogModel, Λ::NamedTuple)
+    cosmo = _cosmology(model, Λ)
+    rate = model.merger_rate(model.redshift, Λ)
+    length(rate) == length(model.redshift) || throw(DimensionMismatch(
+        "merger_rate returned $(length(rate)) values for $(length(model.redshift)) " *
+        "redshift nodes"))
+    ratio = propagation_distance_ratio(model.redshift, Λ)
+    return cosmo, rate, ratio, _phinney_kernel_weights(model, cosmo, rate, ratio)
+end
+
 function _catalog_forward(
         model::CatalogModel,
         Λ::NamedTuple;
         need_second_moment::Bool = false
 )
-    cosmo = _cosmology(model, Λ)
-    rate = model.merger_rate(model.redshift, Λ)
-    ratio = propagation_distance_ratio(model.redshift, Λ)
-    kernel = _phinney_kernel_weights(model, cosmo, rate, ratio)
+    cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
     log_w = _log_weights(model, Λ)
-    weights = exp.(log_w) ./ length(log_w)
+    weights = _draw_weights(log_w)
     mean_int = _contract_intensity(model.intensity, weights)
     nodes = _node_intensity(model, mean_int)
     spec = INCLINATION_MEAN .* (nodes * kernel)
@@ -349,22 +406,15 @@ end
 
 """Mean spectral density `S_h(f)` in strain² Hz⁻¹."""
 function spectral_density(model::CatalogModel, Λ::NamedTuple)
-    cosmo = _cosmology(model, Λ)
-    rate = model.merger_rate(model.redshift, Λ)
-    ratio = propagation_distance_ratio(model.redshift, Λ)
-    kernel = _phinney_kernel_weights(model, cosmo, rate, ratio)
+    _, _, _, kernel = _kernel_state(model, Λ)
     nodes = _node_intensity(model, _mean_intensity(model, _log_weights(model, Λ)))
     return INCLINATION_MEAN .* (nodes * kernel)
 end
 
 """Intensity second moment on the observed grid, per unit time."""
 function intensity_second_moment(model::CatalogModel, Λ::NamedTuple)
-    cosmo = _cosmology(model, Λ)
-    rate = model.merger_rate(model.redshift, Λ)
-    ratio = propagation_distance_ratio(model.redshift, Λ)
-    kernel = _phinney_kernel_weights(model, cosmo, rate, ratio)
-    log_w = _log_weights(model, Λ)
-    weights = exp.(log_w) ./ length(log_w)
+    cosmo, _, ratio, kernel = _kernel_state(model, Λ)
+    weights = _draw_weights(_log_weights(model, Λ))
     return _second_moment_from_weights(model, cosmo, kernel, ratio, weights)
 end
 

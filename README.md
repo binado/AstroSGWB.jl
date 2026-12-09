@@ -8,14 +8,13 @@ The root repository is organized as a monorepo comprised of different small pack
 
 | Path | Role |
 |------|------|
-| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, catalog I/O (re-exports cosmology helpers) |
+| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, Gaussian pair likelihoods, background simulation (re-exports cosmology helpers) |
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
 | [`GWBackgroundImportanceModels/`](GWBackgroundImportanceModels/) | Propagation helpers and the previous BNS Madau–Dickinson importance adapter |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl, pinned at the commit that closed [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). Not a workspace member. |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
-| [`config/`](config/) | TOML for developer scripts and headless MCMC runs (e.g. [`config/mcmc/example.toml`](config/mcmc/example.toml)). |
-| [`scripts/`](scripts/) | Developer utilities (profiling, chain tools, benchmarks) and [`scripts/run_mcmc.jl`](scripts/run_mcmc.jl) for config-driven cluster runs. |
+| [`scripts/`](scripts/) | Developer utilities (chain tools, fixture generation, detector noise-curve sync). |
 
 
 ## Installation
@@ -49,7 +48,7 @@ Population distributions come from `packages/GWDistributions` in
 
 ### Data and model assembly
 
-1. Build a [`ReferenceCatalog`](GWBackground/src/catalog/reference.jl) of face-on intensities on a linear frequency grid. PlusCross `waveform_catalog` v1 files are not read. `scripts/catalog_inference.jl` constructs the structs.
+1. Build a [`ReferenceCatalog`](GWBackground/src/catalog/reference.jl) of face-on intensities on a linear frequency grid. PlusCross `waveform_catalog` v1 files are not read.
 2. Wrap it in a `CatalogModel`. `H0` scales the spectrum as `φ⁻¹` and `R₀` as `φ`, with the catalog reference distance held fixed.
 3. Score detector pairs with `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood` (`AbstractGaussianLikelihood`). `InspiralBackground` also implements `spectral_density(model, Λ)` and plugs into the same likelihoods.
 4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
@@ -70,63 +69,11 @@ just pluto
 julia --project=notebooks -e 'using Pkg; Pkg.instantiate(); using Pluto; Pluto.run(notebook="notebooks/mcmc.jl")'
 ```
 
-Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebook cells.
+Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebook's configuration cell. The catalog it builds is a placeholder toy; replace it before drawing physical conclusions.
 
-### Headless MCMC (config-driven)
+### No headless runner
 
-[`scripts/run_mcmc.jl`](scripts/run_mcmc.jl) mirrors the sampling cells of
-[`notebooks/mcmc.jl`](notebooks/mcmc.jl) but reads run-specific settings from a TOML file.
-The cosmology family (`FlatWCDM`), GW propagation family (`ModifiedPropagation`), built-in
-BNS Madau–Dickinson adapter, and hyperprior bounds are fixed in the script.
-
-**One-time setup** (separate Julia project at [`scripts/run/`](scripts/run/)):
-
-```bash
-just setup-run
-# or
-julia --project=scripts/run -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
-```
-
-Copy [`config/mcmc/example.toml`](config/mcmc/example.toml) per experiment and edit catalog path, detectors, fiducials, `sample_only`, sampler settings, and output paths. Catalog paths are resolved relative to the repository root unless absolute. Use ASCII keys in `[fiducials]` (e.g. `Omega_m`, `Xi_0`, `gamma`).
-
-**Run locally** (one Turing chain per Julia thread via `MCMCThreads()`):
-
-```bash
-just run-mcmc config/mcmc/my_run.toml
-# or
-julia --project=scripts/run -t auto scripts/run_mcmc.jl config/mcmc/my_run.toml
-```
-
-`sampler.num_chains` defaults to `0`, which uses `Base.Threads.nthreads()`. If set explicitly, it must equal the thread count passed to `-t` (or `SLURM_CPUS_PER_TASK` on a cluster). The runner supports `ad_backend = "ForwardDiff"` (default) and `"Enzyme"` (reverse-mode with runtime activity). Chains are written as netCDF under `output_dir` (default `chains/`); generated filenames include the config basename so array outputs can be traced back to their input TOML.
-
-**Submit on SLURM** from the repository root (pre-instantiate on the login node with `just setup-run`; the batch scripts do not run `Pkg.instantiate()` on compute nodes):
-
-```bash
-just submit-mcmc config/mcmc/my_run.toml
-# or
-mkdir -p logs
-sbatch scripts/submit_mcmc_single.sbatch config/mcmc/my_run.toml
-```
-
-Set `#SBATCH --cpus-per-task` in [`scripts/submit_mcmc_single.sbatch`](scripts/submit_mcmc_single.sbatch) to the number of chains you want; adjust the Julia module load line for your cluster.
-
-For sweeps, put one TOML config per run in a directory and submit a SLURM job array:
-
-```bash
-just submit-mcmc-array config/mcmc/sweep 8
-# or
-scripts/submit_mcmc_array.sh config/mcmc/sweep 8
-```
-
-The array launcher submits all `*.toml` files directly under the config directory, sorted by path. The optional second argument is the maximum number of array tasks to run at once.
-
-### Profiling the log-density
-
-To profile a NUTS gradient evaluation without running a full notebook:
-
-```bash
-julia --project=GWBackgroundInference scripts/profile_turing.jl --config-file=config/profile_turing.toml
-```
+`notebooks/mcmc.jl` is the only MCMC entry point. It reads no configuration file: detectors, fiducials, hyperprior, `sample_only`, sampler settings, and output paths are all inlined in its configuration cell. There are no config TOMLs or batch scripts Run it in Pluto (`just pluto`).
 
 ## Notebooks
 
@@ -134,9 +81,8 @@ Notebooks live under [`notebooks/`](notebooks/) as Pluto (`.jl` with Pluto cell 
 
 | Notebook | Purpose |
 |----------|---------|
-| [`notebooks/mcmc.jl`](notebooks/mcmc.jl) | **Canonical** end-to-end catalog load, Ω_GW plots, Turing NUTS, chain save/load. |
+| [`notebooks/mcmc.jl`](notebooks/mcmc.jl) | **Canonical** end-to-end `CatalogModel` build (placeholder toy catalog), Ω_GW plot, Turing NUTS, netCDF chain save. |
 | [`notebooks/plots.jl`](notebooks/plots.jl) | MCMC diagnostics and figures from saved chains (`FlexiChains`, `PairPlots`, `CairoMakie`). |
-| [`notebooks/amplitude_posterior_gaussian_approximation.jl`](notebooks/amplitude_posterior_gaussian_approximation.jl) | Compare a 1D posterior to a Fisher / SNR Gaussian approximation (single-parameter chains). |
 
 ### Setup
 

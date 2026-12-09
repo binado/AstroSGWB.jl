@@ -189,3 +189,35 @@ end
     @test catalog.reference_distance ≈ luminosity_distance(_COSMOLOGY, 0.2)
     @test any(catalog.intensity .> 0)
 end
+
+@testset "catalog and model reject invalid input" begin
+    flat = fill(1.0e-46, 5)
+    catalog = _catalog(flat, flat)
+    # Non-finite or negative intensity.
+    @test_throws ArgumentError _catalog([flat[1:4]; NaN], flat)
+    @test_throws ArgumentError _catalog([flat[1:4]; -1.0], flat)
+    # The positional constructor validates too, so it cannot bypass the checks.
+    @test_throws ArgumentError ReferenceCatalog(
+        [10.0, 5.0], ones(2, 1), (; m = [1.0]), zeros(1), 0.1, 100.0)
+    # Observed band above the catalog band.
+    @test_throws ArgumentError CatalogModel(
+        catalog; frequencies = [20.0, 320.0], num_redshift_nodes = 4,
+        merger_rate = _rate, minimum_redshift = 0.1, maximum_redshift = 1.0,
+        target_matches_proposal = true)
+    # log_prob and target_matches_proposal are mutually exclusive.
+    @test_throws ArgumentError _model(catalog; log_prob = (x, Λ) -> zeros(2), matches = true)
+    @test_throws ArgumentError _model(catalog; matches = false)
+    # A wrong-length or NaN target density is an error, not a silent broadcast.
+    @test_throws DimensionMismatch spectral_density(
+        _model(catalog; log_prob = (x, Λ) -> zeros(3), matches = false), _Λ)
+    @test_throws ArgumentError spectral_density(
+        _model(catalog; log_prob = (x, Λ) -> [NaN, 0.0], matches = false), _Λ)
+    @test_throws ArgumentError relative_ess([0.0, NaN])
+    @test_throws ArgumentError relative_ess([0.0, Inf])
+    # A rate callable of the wrong length is caught.
+    bad_rate = CatalogModel(
+        catalog; frequencies = [20.0, 40.0], num_redshift_nodes = 4,
+        merger_rate = (z, Λ) -> [1.0], minimum_redshift = 0.1, maximum_redshift = 1.0,
+        target_matches_proposal = true)
+    @test_throws DimensionMismatch spectral_density(bad_rate, _Λ)
+end

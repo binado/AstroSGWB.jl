@@ -15,16 +15,23 @@ supports_tidal_parameters(::AbstractWaveformGenerator) = false
 """
     waveform_parameters(source, generator) -> NamedTuple
 
-Bilby names for one source. `theta_jn` defaults to face-on (`0`) and `phase` to `0`.
-Nonzero `lambda_1` or `lambda_2` are passed through when
+Bilby names for one source. `theta_jn` is taken from `theta_jn` or, failing that, from
+`inclination`; with neither it defaults to face-on (`0`). `phase` defaults to `0`. Columns
+this function cannot map (`spin_1z`, `spin_2z`) throw rather than being dropped, since a
+silently non-spinning waveform is a wrong answer. Nonzero `lambda_1` or `lambda_2` are passed through when
 [`supports_tidal_parameters`](@ref) is true, and rejected otherwise.
 """
 function waveform_parameters(source::NamedTuple, generator::AbstractWaveformGenerator)
+    for key in (:spin_1z, :spin_2z)
+        haskey(source, key) && throw(ArgumentError(
+            "source column `$key` is not forwarded to the waveform generator; " *
+            "provide bilby-style `a_1`, `a_2`, `tilt_1`, `tilt_2` instead"))
+    end
     params = (;
         mass_1 = source.mass_1,
         mass_2 = source.mass_2,
         luminosity_distance = source.luminosity_distance,
-        theta_jn = get(source, :theta_jn, 0.0),
+        theta_jn = get(source, :theta_jn, get(source, :inclination, 0.0)),
         phase = get(source, :phase, 0.0)
     )
     for key in (:a_1, :a_2, :tilt_1, :tilt_2, :phi_12, :phi_jl)

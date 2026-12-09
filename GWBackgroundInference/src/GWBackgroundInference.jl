@@ -38,7 +38,7 @@ there is deliberately no second likelihood implementation to drift from the firs
 # Writing chains
 
 [`NETCDF_PARAMETER_NAMES`](@ref) maps the Unicode hyperparameter names used everywhere in
-Julia code, config, and tests onto ASCII names **on netCDF write only**, so the files this
+Julia code and tests onto ASCII names **on netCDF write only**, so the files this
 package produces carry the same variable names as the Python `astrogwb` stack's. Applying
 it is [`rename_posterior_for_netcdf`](@ref), which lives in a package extension and requires
 `FlexiChains` to be loaded. Callers then `convert_to_inference_data` + `to_netcdf`.
@@ -60,15 +60,11 @@ export forward_model,
        AbstractAverageMode,
        AnalyticInclination,
        CatalogInclination,
-       MCMCConfig,
-       SamplerConfig,
-       load_config,
-       save_config,
        NETCDF_PARAMETER_NAMES,
        rename_posterior_for_netcdf
 
-include("config.jl")
-using .Config: MCMCConfig, SamplerConfig, load_config, save_config, NETCDF_PARAMETER_NAMES
+include("netcdf_names.jl")
+using .NetCDFNames: NETCDF_PARAMETER_NAMES
 
 """
     rename_posterior_for_netcdf(chain::FlexiChain) -> FlexiChain
@@ -76,7 +72,7 @@ using .Config: MCMCConfig, SamplerConfig, load_config, save_config, NETCDF_PARAM
 Rename parameters through [`NETCDF_PARAMETER_NAMES`](@ref), immediately before
 `InferenceObjects.convert_to_inference_data` + `to_netcdf`.
 
-Unicode hyperparameter names (`Ωm`, `Ξ₀`, `γ`, …) stay put in Julia code, config TOML, and
+Unicode hyperparameter names (`Ωm`, `Ξ₀`, `γ`, …) stay put in Julia code and
 tests, where they are the physics notation the rest of the repo reads in; only the written
 file gets ASCII names, which is what makes a Julia netCDF and a Python `astrogwb` netCDF
 diffable variable-for-variable. The live chain used for plots is left alone — rename a

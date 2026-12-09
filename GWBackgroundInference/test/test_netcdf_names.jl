@@ -33,3 +33,14 @@ end
     @test Set(Symbol.(FlexiChains.parameters(rename_posterior_for_netcdf(renamed)))) ==
           Set(Symbol.(FlexiChains.parameters(renamed)))
 end
+
+@testset "NETCDF_PARAMETER_NAMES" begin
+    for name in (:Ωm, :Ξ₀, :Ξₙ, :γ, :κ, :zpeak, :R₀)
+        @test haskey(NETCDF_PARAMETER_NAMES, name)
+        @test isascii(String(NETCDF_PARAMETER_NAMES[name]))
+    end
+    for name in (:H0, :w0, :total_merger_rate, :importance_relative_ess)
+        @test get(NETCDF_PARAMETER_NAMES, name, name) === name
+    end
+    @test allunique(values(NETCDF_PARAMETER_NAMES))
+end
