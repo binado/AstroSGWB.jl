@@ -5,7 +5,6 @@ version = "0.1.0"
 [deps]
 GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
-LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
 # `FlexiChains` is a sampling/write-path dependency, not an inference one: only the

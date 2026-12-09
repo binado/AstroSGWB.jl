@@ -1,37 +1,14 @@
 """
     GWBackground
 
-Astrophysical stochastic gravitational-wave background modeling: importance
-sampling, redshift grids, and spectral-density forward models. Turing model construction lives in the
-`GWBackgroundInference` package (see the `GWBackgroundInference/` directory in the repository).
+Astrophysical stochastic gravitational-wave background modeling: reference catalogs,
+redshift grids, detector networks, spectral-density models and Gaussian likelihoods.
+Turing model construction lives in the `GWBackgroundInference` package.
 
-An [`SGWBCatalog`](@ref) is an in-memory carrier of per-sample source parameters,
-the shared frequency axis, and a `(nfreq, nsamples)` polarization-power matrix
-`|h_+|² + |h_×|²`. Production catalogs are `ReferenceCatalog`s built from
-`FrequencyDomainWaveforms`.
-
-An `SGWBCatalog`'s polarization-power matrix is referenced to the **electromagnetic** luminosity distance
-(before the fiducial `(D_L/D_gw)²` factor). Call
-`GWBackgroundImportanceModels.apply_gw_distance_correction!` at the fiducial propagation before
-preparing an importance model; the log-weights carry the compensating `+2 log Ξ_fid` term
-unconditionally, so skipping the call under a non-GR fiducial biases the fit by `Ξ_fid²`.
-The correction is **not idempotent**: an in-place call mutates the catalog it is given,
-so reactive/Pluto call sites should use the out-of-place
-`GWBackgroundImportanceModels.apply_gw_distance_correction`.
-
-The catalog also carries the inclination-averaging convention: [`average_mode`](@ref)
-derives it from the `inclination` column, and it must be threaded to
-[`spectral_density`](@ref) and to Turing model construction.
-
-Callers define an importance adapter (or use one from `GWBackgroundImportanceModels`),
-fiducial hyperparameters, and a catalog sample adapter in Julia, then pass raw catalog
-`polarization_power`, restructured `samples`, and fiducials explicitly. Prepared importance models
-cache proposal log-probabilities, redshift interpolants, and rate metadata; detector
-state (banded `frequencies`, network [`effective_psd`](@ref), observation time in years) is
-passed to inference entry points as flattened arrays.
-Inference state is a flat hyperparameter `NamedTuple`. The caller-owned model contract and
-Turing integration live in `GWBackgroundInference`; this package provides the reusable physics
-and array kernels used to implement that contract.
+Production catalogs are [`ReferenceCatalog`](@ref)s built from `FrequencyDomainWaveforms`
+and scored through [`CatalogModel`](@ref). Inference state is a flat hyperparameter
+`NamedTuple`; detector state (banded `frequencies`, network [`effective_psd`](@ref),
+observation time in years) is passed to likelihoods as flattened arrays.
 """
 module GWBackground
 
@@ -58,9 +35,7 @@ include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
 include("spectral_density.jl")
-include("catalog/catalog.jl")
 include("catalog/reference.jl")
-include("samples.jl")
 include("detector/psd.jl")
 include("detector/detector.jl")
 include("detector/geometry.jl")
@@ -73,13 +48,8 @@ include("inspiral.jl")
 include("simulation.jl")
 include("snr.jl")
 
-# Types
-export redshift
-
 # Catalog I/O
-export SGWBCatalog,
-    average_mode,
-    ReferenceCatalog,
+export ReferenceCatalog,
     CatalogModel,
     Reweighting,
     phinney_kernel,
@@ -176,13 +146,6 @@ export OrderedUniformSourceMassPair,
 
 # Spectral density
 export spectral_density,
-    AbstractAverageMode,
-    AnalyticInclination,
-    CatalogInclination,
-    inclination_factor,
-    average_mode_config_name,
-    average_mode_type,
-    SUPPORTED_AVERAGE_MODES,
     inner_product,
     spectral_snr_squared,
     spectral_snr,
