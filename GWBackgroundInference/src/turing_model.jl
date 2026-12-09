@@ -116,7 +116,7 @@ the forward pass runs once and records `total_merger_rate` and `importance_relat
     if likelihood.model isa GWBackground.CatalogModel
         eval = GWBackground._catalog_forward(
             likelihood.model, Λ;
-            need_second_moment = likelihood isa GWBackground.DenseGaussianLikelihood
+            need_second_moment = Val(likelihood isa GWBackground.DenseGaussianLikelihood)
         )
         total_merger_rate := eval.total_merger_rate
         importance_relative_ess := eval.importance_relative_ess

@@ -224,6 +224,24 @@ struct CatalogModel{C <: AbstractCosmology, S <: NamedTuple, R, L}
     reference_distance::Float64
     merger_rate::R
     log_prob::L
+    function CatalogModel{C, S, R, L}(
+            intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
+            amplitude, redshift, redshift_weights, reference_distance, merger_rate,
+            log_prob) where {C <: AbstractCosmology, S <: NamedTuple, R, L}
+        nsource = size(intensity, 2)
+        nfreq, nnode = size(interp_index)
+        length(proposal_log_prob) == nsource || throw(DimensionMismatch(
+            "proposal_log_prob has $(length(proposal_log_prob)) entries for $nsource catalog draws"))
+        size(interp_fraction) == (nfreq, nnode) || throw(DimensionMismatch(
+            "interp_fraction must have the size of interp_index $((nfreq, nnode))"))
+        length(amplitude) == length(redshift) == length(redshift_weights) == nnode ||
+            throw(DimensionMismatch(
+                "amplitude, redshift and redshift_weights must each have $nnode nodes"))
+        reference_distance > 0 || throw(ArgumentError("reference_distance must be positive"))
+        return new{C, S, R, L}(
+            intensity, intrinsic, proposal_log_prob, interp_index, interp_fraction,
+            amplitude, redshift, redshift_weights, reference_distance, merger_rate, log_prob)
+    end
 end
 
 function CatalogModel(
@@ -380,10 +398,17 @@ function _kernel_state(model::CatalogModel, Λ::NamedTuple)
     return cosmo, rate, ratio, _phinney_kernel_weights(model, cosmo, rate, ratio)
 end
 
+# `Val` dispatch keeps `_catalog_forward` type-stable: the second-moment field is
+# `Nothing` or an array, decided at compile time.
+_maybe_second_moment(::Val{false}, args...) = nothing
+function _maybe_second_moment(::Val{true}, model, cosmo, kernel, ratio, weights)
+    return _second_moment_from_weights(model, cosmo, kernel, ratio, weights)
+end
+
 function _catalog_forward(
         model::CatalogModel,
         Λ::NamedTuple;
-        need_second_moment::Bool = false
+        need_second_moment::Val = Val(false)
 )
     cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
     log_w = _log_weights(model, Λ)
@@ -393,9 +418,8 @@ function _catalog_forward(
     spec = INCLINATION_MEAN .* (nodes * kernel)
     total_rate = _total_merger_rate(model, cosmo, rate)
     ess = relative_ess(log_w)
-    second_moment = need_second_moment ?
-                    _second_moment_from_weights(model, cosmo, kernel, ratio, weights) :
-                    nothing
+    second_moment = _maybe_second_moment(
+        need_second_moment, model, cosmo, kernel, ratio, weights)
     return (;
         spectral_density = spec,
         total_merger_rate = total_rate,

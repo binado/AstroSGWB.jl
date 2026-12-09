@@ -66,13 +66,15 @@ function response_tensor(geometry::DetectorGeometry)
 end
 
 """Geometry of a [`Detector`](@ref). Angles in the detector table are degrees."""
+# `Detector` arm azimuths follow the LAL/GWFast convention (degrees counter-clockwise from
+# East); `DetectorGeometry` stores bearings clockwise from North, hence `90 - azimuth`.
 function detector_geometry(detector::Detector)
     return DetectorGeometry(
         deg2rad(detector.latitude),
         deg2rad(detector.longitude),
         detector.elevation,
-        deg2rad(detector.xarm_azimuth),
-        deg2rad(detector.yarm_azimuth),
+        deg2rad(90 - detector.xarm_azimuth),
+        deg2rad(90 - detector.yarm_azimuth),
         deg2rad(detector.xarm_tilt),
         deg2rad(detector.yarm_tilt)
     )

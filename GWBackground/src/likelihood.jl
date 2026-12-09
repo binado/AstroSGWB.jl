@@ -97,6 +97,15 @@ struct DenseGaussianLikelihood{M} <: AbstractGaussianLikelihood
     model::M
     layout::_PairLayout
     generalized_overlap::Array{Float64, 4}
+    function DenseGaussianLikelihood(
+            model::M, layout::_PairLayout, generalized_overlap::Array{Float64, 4}) where {M}
+        npair, nfreq = size(layout.observed)
+        size(generalized_overlap) == (npair, nfreq, npair, nfreq) ||
+            throw(DimensionMismatch(
+                "generalized_overlap has size $(size(generalized_overlap)); expected " *
+                "$((npair, nfreq, npair, nfreq)) to match the observed pair spectra"))
+        return new{M}(model, layout, generalized_overlap)
+    end
 end
 
 function DenseGaussianLikelihood(
