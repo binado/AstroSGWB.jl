@@ -30,16 +30,12 @@ function _pair_layout(network::Network, frequencies, observed, observation_time)
     size(observed) == (npair, nfreq) ||
         throw(DimensionMismatch("observed must have shape (npair, nfreq)"))
     overlap = Matrix{Float64}(undef, npair, nfreq)
-    sigma = Matrix{Float64}(undef, npair, nfreq)
     for (index, (first, second)) in enumerate(pair_list)
-        detector_1 = network[first]
-        detector_2 = network[second]
-        overlap[index, :] = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
-        sigma[index, :] = pair_cross_power_std(
-            psd.(frequencies, detector_1.psd; outside = :inf), psd.(frequencies, detector_2.psd; outside = :inf), frequencies;
-            observation_time
+        overlap[index, :] = overlap_reduction_function(
+            network[first].detector, network[second].detector, frequencies
         )
     end
+    sigma = pair_cross_power_std(network, frequencies; observation_time)
     all(isfinite, sigma) && all(>(0), sigma) || throw(
         ArgumentError(
             "pair noise standard deviations must be finite and positive; check the detector " *
@@ -147,11 +143,15 @@ intensity second moment only for a dense likelihood) plus the model's derived qu
 throwing, so a sampler can reject the point. Score the result with
 [`log_likelihood`](@ref)`(likelihood, pass)`.
 """
-function forward(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple; strict::Bool = true)
-    return _forward(likelihood.model, Λ, Val(false); strict)
+function GWBackground.forward(
+        likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple; strict::Bool = true
+    )
+    return forward(likelihood.model, Λ, Val(false); strict)
 end
-function forward(likelihood::DenseGaussianLikelihood, Λ::NamedTuple; strict::Bool = true)
-    return _forward(likelihood.model, Λ, Val(true); strict)
+function GWBackground.forward(
+        likelihood::DenseGaussianLikelihood, Λ::NamedTuple; strict::Bool = true
+    )
+    return forward(likelihood.model, Λ, Val(true); strict)
 end
 
 """Covariance of the flattened pair data. The diagonal likelihood ignores `Λ`."""
@@ -300,41 +300,4 @@ end
 """`wᵀ Σ w`."""
 function amplitude_variance(weights::AbstractVector{<:Real}, covariance::AbstractMatrix{<:Real})
     return dot(weights, covariance * weights)
-end
-
-"""
-    cross_correlation_estimator(pair_spectral_density, network, frequencies)
-
-Inverse-variance combination of pair spectra. Its mean is `S_h` when each pair
-measures `γ_ab S_h`.
-"""
-function cross_correlation_estimator(
-        pair_spectral_density::AbstractMatrix{<:Real},
-        network::Network,
-        frequencies::AbstractVector{<:Real}
-    )
-    pair_list = detector_pairs(network)
-    isempty(pair_list) &&
-        throw(ArgumentError("cross_correlation_estimator requires at least two detectors"))
-    frequencies = Float64.(collect(frequencies))
-    size(pair_spectral_density) == (length(pair_list), length(frequencies)) ||
-        throw(DimensionMismatch("pair_spectral_density must have shape (npair, nfreq)"))
-    numerator = zeros(length(frequencies))
-    denominator = zeros(length(frequencies))
-    for (index, (first, second)) in enumerate(pair_list)
-        detector_1 = network[first]
-        detector_2 = network[second]
-        overlap = overlap_reduction_function(detector_1.detector, detector_2.detector, frequencies)
-        product = psd.(frequencies, detector_1.psd; outside = :inf) .* psd.(frequencies, detector_2.psd; outside = :inf)
-        weight = overlap ./ product
-        numerator .+= weight .* pair_spectral_density[index, :]
-        denominator .+= weight .* overlap
-    end
-    spectrum = zeros(length(frequencies))
-    for bin in eachindex(spectrum)
-        if denominator[bin] > 0
-            spectrum[bin] = numerator[bin] / denominator[bin]
-        end
-    end
-    return spectrum
 end

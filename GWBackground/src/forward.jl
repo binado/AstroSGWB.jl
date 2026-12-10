@@ -34,9 +34,19 @@ _cosmology(model::AbstractBackgroundModel, Λ::NamedTuple) =
 _merger_rate(model::AbstractBackgroundModel, Λ::NamedTuple) =
     map(z -> model.merger_rate(z, Λ)::Real, model.redshift)
 
-# Models without a second moment or derived quantities. A model that needs either defines
-# its own method.
-function _forward(
+"""
+    forward(model::AbstractBackgroundModel, Λ::NamedTuple, [need_second_moment::Val]; strict = true) -> ForwardPass
+
+Evaluate `model` at `Λ` into a [`ForwardPass`](@ref). Models with an intensity second
+moment (such as [`CatalogModel`](@ref)) accept `Val(false)` or `Val(true)` to compute the
+second moment only when needed; the two-argument form defaults to `Val(false)`.
+`strict = false` lets NaN or `+Inf` importance weights propagate so a sampler can reject
+the point instead of throwing.
+"""
+forward(model::AbstractBackgroundModel, Λ::NamedTuple; strict::Bool = true) =
+    forward(model, Λ, Val(false); strict)
+
+function forward(
         model::AbstractBackgroundModel, Λ::NamedTuple, ::Val{false}; strict::Bool = true
     )
     return ForwardPass(spectral_density(model, Λ), nothing, (;))

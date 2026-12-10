@@ -519,9 +519,9 @@ _maybe_second_moment(::Val{true}, args...) = _second_moment_from_weights(args...
 
 # Both `Val`s are spelled out so these are more specific than the generic `Val{false}`
 # fallback for any `AbstractBackgroundModel`.
-_forward(model::CatalogModel, Λ::NamedTuple, need::Val{false}; strict::Bool = true) =
+forward(model::CatalogModel, Λ::NamedTuple, need::Val{false}; strict::Bool = true) =
     _catalog_forward(model, Λ, need; strict)
-_forward(model::CatalogModel, Λ::NamedTuple, need::Val{true}; strict::Bool = true) =
+forward(model::CatalogModel, Λ::NamedTuple, need::Val{true}; strict::Bool = true) =
     _catalog_forward(model, Λ, need; strict)
 
 function _catalog_forward(
@@ -562,35 +562,10 @@ function importance_relative_ess(model::CatalogModel, Λ::NamedTuple)
     return _relative_ess(model.weighting, _importance(model, Λ).log_weights)
 end
 
-# Shared BLAS-packed matrix-vector contraction for intensity matrices against
-# real or ForwardDiff.Dual weights.
+# Matrix-vector contraction for intensity matrices. A ForwardDiff.Dual overload lives in
+# `ext/GWBackgroundForwardDiffExt.jl` so ForwardDiff stays a weak dependency.
 function _contract_intensity(A::AbstractMatrix{<:Real}, weights::AbstractVector{<:Real})
     length(weights) == size(A, 2) ||
         throw(DimensionMismatch("weight length must match intensity sample dimension"))
     return A * weights
-end
-
-function _contract_intensity(
-        A::AbstractMatrix{<:Real},
-        weights::AbstractVector{<:ForwardDiff.Dual{Tag, V, N}}
-    ) where {Tag, V, N}
-    nfreq, nsamples = size(A)
-    length(weights) == nsamples ||
-        throw(DimensionMismatch("weight length must match intensity sample dimension"))
-    weight_block = Matrix{V}(undef, nsamples, N + 1)
-    @inbounds for i in 1:nsamples
-        w = weights[i]
-        weight_block[i, 1] = ForwardDiff.value(w)
-        p = ForwardDiff.partials(w)
-        for j in 1:N
-            weight_block[i, j + 1] = p[j]
-        end
-    end
-    sums = A * weight_block
-    out = Vector{ForwardDiff.Dual{Tag, V, N}}(undef, nfreq)
-    @inbounds for i in 1:nfreq
-        partials = ntuple(j -> sums[i, j + 1], Val(N))
-        out[i] = ForwardDiff.Dual{Tag, V, N}(sums[i, 1], ForwardDiff.Partials(partials))
-    end
-    return out
 end

@@ -4,16 +4,19 @@ using GWBackground:
     Detector,
     Network,
     SkySample,
+    cross_correlation_estimator,
     detector_pairs,
     effective_psd,
     frequency_bin_width,
     gaussian_bin_scale,
+    generalized_overlap_reduction_function,
     isotropic_overlap_reduction_function,
     network_cross_power_std,
     overlap_reduction_function,
     pair_cross_power_std,
     pairwise_overlap_reduction_function,
-    select_network
+    select_network,
+    simulate_background
 using NPZ
 using Test
 
@@ -171,4 +174,37 @@ end
         frequencies = f,
         observation_time = 1.0
     )
+
+    sigma_matrix = pair_cross_power_std(network, f; observation_time = 1.0)
+    @test size(sigma_matrix) == (3, length(f))
+    for (idx, (first, second)) in enumerate(detector_pairs(network))
+        @test sigma_matrix[idx, :] ≈ pair_cross_power_std(
+            GWBackground.psd.(f, network[first].psd; outside = :inf),
+            GWBackground.psd.(f, network[second].psd; outside = :inf),
+            f;
+            observation_time = 1.0
+        )
+    end
+    @test_throws ArgumentError pair_cross_power_std(Network([:H1]), f; observation_time = 1.0)
+
+    spectrum = [1.0e-48, 4.0e-49, 1.0e-49]
+    draw = simulate_background(
+        spectrum, network, f; observation_time = 1.0, simulate_detector_noise = false
+    )
+    @test cross_correlation_estimator(draw.pair_spectral_density, network, f) ≈ spectrum rtol = 1.0e-8
+    @test_throws DimensionMismatch cross_correlation_estimator(
+        zeros(3, 1), network, f
+    )
+end
+
+@testset "generalized overlaps follow the sky sample" begin
+    detectors = Network([:H1, :L1, :V1])
+    frequencies = [30.0, 60.0]
+    sky_0 = SkySample([0.2, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], fill(0.25, 4))
+    sky_shifted = SkySample([0.9, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], fill(0.25, 4))
+    first = generalized_overlap_reduction_function(detectors, frequencies, sky_0)
+    second = generalized_overlap_reduction_function(detectors, frequencies, sky_0)
+    other = generalized_overlap_reduction_function(detectors, frequencies, sky_shifted)
+    @test first == second
+    @test first != other
 end
