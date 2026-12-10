@@ -96,12 +96,10 @@ function project_background(
     return BackgroundDraw(collect(grid), spectrum, [length(sources)])
 end
 
-function _detector_noise_amplitudes(network, frequencies, segment_duration)
+function _detector_noise_amplitudes(network, frequencies, segment_duration, outside)
     return [
-        begin
-            noise_psd = psd(f, curve; outside = :inf)
-            isfinite(noise_psd) ? sqrt(segment_duration * noise_psd / 4) : 0.0
-        end for f in frequencies, curve in network.psds
+        sqrt(segment_duration * psd(f, curve; outside) / 4)
+            for f in frequencies, curve in network.psds
     ]
 end
 
@@ -114,7 +112,8 @@ end
 
 """
     simulate_background([rng], sources, generator, network, frequencies;
-        observer_rate_hz, num_segments, segment_duration, simulate_detector_noise=false)
+        observer_rate_hz, num_segments, segment_duration, simulate_detector_noise=false,
+        outside=:error)
 
 Simulate a background from an event pool of named columns. Each segment gets a
 Poisson count with mean `observer_rate_hz * segment_duration`. The rate is in
@@ -128,6 +127,9 @@ segment power, including detector noise when enabled. The weight on the
 coherent term is `1 / sqrt(segment_duration * Δf)`. Each bin must hold a
 positive whole number of segment Fourier modes. `segment_duration` is in
 seconds and rows follow [`detector_pairs`](@ref) order.
+
+`outside` is passed to `psd` for detector noise at frequencies a PSD table does
+not cover. `:error` throws and `:zero` leaves that detector noiseless there.
 """
 function simulate_background(
         rng::AbstractRNG,
@@ -138,8 +140,10 @@ function simulate_background(
         observer_rate_hz::Real,
         num_segments::Integer,
         segment_duration::Real,
-        simulate_detector_noise::Bool = false
+        simulate_detector_noise::Bool = false,
+        outside::Symbol = :error
     )
+    outside in (:error, :zero) || throw(ArgumentError("outside must be :error or :zero"))
     isfinite(observer_rate_hz) && observer_rate_hz >= 0 ||
         throw(ArgumentError("observer_rate_hz must be finite and nonnegative"))
     num_segments > 0 || throw(ArgumentError("num_segments must be positive"))
@@ -166,7 +170,7 @@ function simulate_background(
     # when detector noise is toggled.
     noise_rng = Xoshiro(rand(rng, UInt64))
     amplitudes = simulate_detector_noise ?
-        _detector_noise_amplitudes(network, grid, segment_duration) : nothing
+        _detector_noise_amplitudes(network, grid, segment_duration, outside) : nothing
     event_strain = Matrix{ComplexF64}(undef, length(grid), length(network))
     segment_strain = similar(event_strain)
     incoherent = zeros(Float64, length(grid), length(pairs))

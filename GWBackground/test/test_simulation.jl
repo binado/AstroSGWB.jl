@@ -6,6 +6,7 @@ using GWBackground:
     overlap_reduction_function,
     pair_cross_power_std,
     project_background,
+    psd,
     read_background,
     second_to_year,
     simulate_background,
@@ -115,9 +116,9 @@ end
     frequencies = _FREQUENCIES
     event = _event()
     pool = map(value -> fill(value, 32), event)
-    segment_duration = 1.0
+    segment_duration = 4.0
     num_segments = 4
-    observer_rate_hz = 2.0
+    observer_rate_hz = 0.5
     draw(seed; noise = false) = simulate_background(
         Xoshiro(seed), pool, TaylorF2(), network, frequencies;
         observer_rate_hz, num_segments, segment_duration,
@@ -130,6 +131,12 @@ end
     @test first.segment_counts == draw(42; noise = true).segment_counts
     @test first.pair_spectral_density == draw(42).pair_spectral_density
     @test first.frequencies == collect(frequencies)
+
+    many = simulate_background(
+        Xoshiro(42), map(value -> fill(value, 4096), event), TaylorF2(), network, frequencies;
+        observer_rate_hz, num_segments = 1000, segment_duration
+    )
+    @test mean(many.segment_counts) ≈ observer_rate_hz * segment_duration rtol = 0.1
 
     # Every row describes the same merger, so only within-segment interference
     # can make this draw differ from the sum of its realized individual powers.
@@ -153,7 +160,7 @@ end
     # each pair power, even though the waveform moves within the segment.
     single = simulate_background(
         Xoshiro(1), pool, TaylorF2(), network, frequencies;
-        observer_rate_hz = 1.0, num_segments = 1, segment_duration
+        observer_rate_hz = 0.25, num_segments = 1, segment_duration
     )
     @test single.segment_counts == [1]
     expected = project_background(
@@ -166,7 +173,7 @@ end
 @testset "empty segments contribute the expected detector noise" begin
     network = Network([:H1, :L1])
     frequencies = _FREQUENCIES
-    num_segments, segment_duration = 20, 1.0
+    num_segments, segment_duration = 20, 4.0
     rng = Xoshiro(195)
     draw(noise) = simulate_background(
         rng, (;), TaylorF2(), network, frequencies;
@@ -183,4 +190,21 @@ end
     )
     @test all(abs.(mean(trials; dims = 1)) .< 0.12 .* expected)
     @test std(trials; dims = 1) ≈ expected rtol = 0.1 atol = 0
+end
+
+@testset "detector noise outside PSD coverage" begin
+    network = Network([:H1, :L1])
+    frequencies = range(1.0; step = 1.0, length = 12)
+    draw(; kwargs...) = simulate_background(
+        Xoshiro(7), (;), TaylorF2(), network, frequencies;
+        observer_rate_hz = 0.0, num_segments = 2, segment_duration = 4.0,
+        simulate_detector_noise = true, kwargs...
+    )
+    @test_throws DomainError draw()
+    spectrum = draw(; outside = :zero).pair_spectral_density
+    covered = [all(curve -> isfinite(psd(f, curve; outside = :inf)), network.psds) for f in frequencies]
+    @test any(covered) && !all(covered)
+    @test all(iszero, spectrum[:, .!covered])
+    @test all(!iszero, spectrum[:, covered])
+    @test_throws ArgumentError draw(; outside = :inf)
 end

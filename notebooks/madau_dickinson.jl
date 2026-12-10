@@ -90,11 +90,10 @@ begin
 
     network = Network([:S1, :R1, :C1]) # ET-2L-aligned + CE Hanford
 
-    # :diagonal mirrors notebooks/mcmc.jl and evaluates wideband gradients in ~0.07 ms.
-    # :dense enables DenseGaussianLikelihood with SkySample; note that a 1 Hz wideband
-    # grid (1019 bins -> 3057x3057 Cholesky per leapfrog step) is expensive, so widen the
-    # `frequencies` step (e.g. 4.0 to 8.0 Hz) when running :dense.
-    likelihood_variant = :diagonal
+    # :dense models the source shot noise present in the simulated mock. It factorizes a
+    # (3 * length(frequencies))-square covariance at every leapfrog step, so the
+    # `frequencies` step below sets the cost. :diagonal keeps detector noise only.
+    likelihood_variant = :dense
     response_draws = 32_768
     response_seed = 0
 
@@ -117,7 +116,7 @@ begin
     catalog_frequencies = range(5.0, 4000.0; step = 1.0)
     reference_frequency = 20.0
     # Start strictly above C1's tabulated PSD lower bound (5.000000000000001 Hz).
-    frequencies = range(6.0, 1024.0; step = 1.0)
+    frequencies = range(6.0, 1024.0; step = 4.0)
 
     reference_redshift = 1.0e-4
     minimum_redshift = 0.35
