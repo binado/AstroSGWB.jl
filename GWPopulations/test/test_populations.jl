@@ -1,10 +1,13 @@
 using Test
 using ForwardDiff
 using GWPopulations
-using Distributions: cdf, insupport, logpdf, Normal, quantile, Uniform
+using Distributions:
+    cdf, insupport, logpdf, MvLogNormal, MvNormal, MvNormalCanon, Normal,
+    product_distribution, quantile, Uniform
+using LinearAlgebra: I
 import QuasiMonteCarlo
 using Random
-using Statistics: mean, var
+using Statistics: cov, mean, var
 
 @testset "ordered mass, spin, tide, and cosine laws" begin
     uniform = OrderedUniformSourceMassPair(; low = 1.1, high = 2.5)
@@ -140,10 +143,9 @@ end
     @test var(gdraws.source_frame_mass_2) ≈ σ^2 * (1 - 1 / π) atol = 3.0e-3
 
     # Boundary clamping keeps Gaussian Rosenblatt transform finite even at u = 0 or 1.
-    m1_edge, m2_edge = GWPopulations._transform_component(
+    m1_edge, m2_edge = transform_component(
         OrderedGaussianMassPair(; mass_mean = μ, mass_sigma = σ),
-        [0.0 1.0; 0.0 1.0],
-        1
+        [0.0 1.0; 0.0 1.0]
     )
     @test all(isfinite, m1_edge) && all(isfinite, m2_edge)
     @test all(m1_edge .>= m2_edge)
@@ -246,5 +248,155 @@ GWPopulations.population_components(pop::_ToyPopulation) = (
     @test length(sub.chi) == 8
     @test_throws ArgumentError QuasiMonteCarlo.sample(
         8, toy, QuasiMonteCarlo.SobolSample(); sites = (:m1,)
+    )
+end
+
+struct _JointDistPopulation{D} <: AbstractPopulation
+    joint::D
+    z::Uniform{Float64}
+end
+
+GWPopulations.population_components(pop::_JointDistPopulation) = (
+    (:x, :y) => pop.joint,
+    :z => pop.z,
+)
+
+struct _CustomSumPair end
+
+function GWPopulations.transform_component(::_CustomSumPair, u::AbstractMatrix{<:Real})
+    size(u, 1) == 2 || throw(DimensionMismatch("expected 2 rows"))
+    x = Float64.(@view(u[1, :]))
+    y = Float64.(@. x + @view(u[2, :]))
+    return (x, y)
+end
+
+struct _UnsupportedJoint end
+
+struct _BadColumnCountJoint end
+GWPopulations.transform_component(::_BadColumnCountJoint, u::AbstractMatrix{<:Real}) =
+    (zeros(size(u, 2)),)
+
+struct _BadColumnLengthJoint end
+GWPopulations.transform_component(::_BadColumnLengthJoint, u::AbstractMatrix{<:Real}) =
+    (zeros(size(u, 2) + 1), zeros(size(u, 2) + 1))
+
+@testset "joint component transforms and extension interface" begin
+    sobol = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(123))
+    )
+
+    # Isotropic MvNormal(zeros(2), I) works out of the box across rand, logpdf, and QMC.
+    iso_pop = _JointDistPopulation(MvNormal(zeros(2), I), Uniform(0.0, 2.0))
+    iso_iid = rand(MersenneTwister(1), iso_pop, 16)
+    @test all(isfinite, logpdf(iso_pop, iso_iid))
+    iso_draws = QuasiMonteCarlo.sample(2^12, iso_pop, sobol)
+    @test keys(iso_draws) == (:x, :y, :z)
+    @test all(isfinite, logpdf(iso_pop, iso_draws))
+    @test mean(iso_draws.x) ≈ 0.0 atol = 1.0e-2
+    @test mean(iso_draws.y) ≈ 0.0 atol = 1.0e-2
+    @test cov(hcat(iso_draws.x, iso_draws.y)) ≈ [1.0 0.0; 0.0 1.0] atol = 3.0e-2
+    @test mean(iso_draws.z) ≈ 1.0 atol = 5.0e-3
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, iso_pop, QuasiMonteCarlo.SobolSample(); sites = (:x,)
+    )
+
+    # Correlated MvNormal preserves mean, covariance, and Rosenblatt coordinate ordering.
+    μ = [1.5, -0.5]
+    Σ = [2.0 0.9; 0.9 1.2]
+    corr_pop = _JointDistPopulation(MvNormal(μ, Σ), Uniform(-1.0, 1.0))
+    corr_draws = QuasiMonteCarlo.sample(
+        2^12,
+        corr_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(321))
+        )
+    )
+    @test all(isfinite, logpdf(corr_pop, corr_draws))
+    @test [mean(corr_draws.x), mean(corr_draws.y)] ≈ μ atol = 2.0e-2
+    @test cov(hcat(corr_draws.x, corr_draws.y)) ≈ Σ atol = 5.0e-2
+
+    # Boundary clamping at u = 0 or 1 stays finite for unbounded Normal and MvNormal.
+    x_edge, y_edge = transform_component(MvNormal(μ, Σ), [0.0 1.0; 0.0 1.0])
+    @test all(isfinite, x_edge) && all(isfinite, y_edge)
+    (n_edge,) = transform_component(Normal(0.0, 1.0), [0.0 1.0])
+    @test all(isfinite, n_edge)
+
+    # MvNormalCanon, MvLogNormal, and Product work out of the box.
+    canon = MvNormalCanon([1.0, -2.0], [2.0 0.5; 0.5 1.5])
+    canon_pop = _JointDistPopulation(canon, Uniform(0.0, 1.0))
+    canon_draws = QuasiMonteCarlo.sample(
+        2^11,
+        canon_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(456))
+        )
+    )
+    @test all(isfinite, logpdf(canon_pop, canon_draws))
+    @test [mean(canon_draws.x), mean(canon_draws.y)] ≈ mean(canon) atol = 2.0e-2
+    @test cov(hcat(canon_draws.x, canon_draws.y)) ≈ cov(canon) atol = 4.0e-2
+
+    mln = MvLogNormal(MvNormal([0.0, 0.2], [0.1 0.02; 0.02 0.15]))
+    mln_pop = _JointDistPopulation(mln, Uniform(0.0, 1.0))
+    mln_draws = QuasiMonteCarlo.sample(
+        2^11,
+        mln_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(654))
+        )
+    )
+    @test all(>(0.0), mln_draws.x) && all(>(0.0), mln_draws.y)
+    @test all(isfinite, logpdf(mln_pop, mln_draws))
+    @test [mean(mln_draws.x), mean(mln_draws.y)] ≈ mean(mln) atol = 3.0e-2
+
+    prod_dist = product_distribution([Uniform(-1.0, 3.0), Normal(2.0, 0.5)])
+    prod_pop = _JointDistPopulation(prod_dist, Uniform(0.0, 1.0))
+    prod_draws = QuasiMonteCarlo.sample(
+        2^11,
+        prod_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(789))
+        )
+    )
+    @test all(isfinite, logpdf(prod_pop, prod_draws))
+    @test mean(prod_draws.x) ≈ 1.0 atol = 1.0e-2
+    @test mean(prod_draws.y) ≈ 2.0 atol = 1.0e-2
+    @test var(prod_draws.y) ≈ 0.25 atol = 2.0e-2
+
+    # Custom joint component extending transform_component plugs into QuasiMonteCarlo.sample.
+    custom_pop = _JointDistPopulation(_CustomSumPair(), Uniform(0.0, 1.0))
+    custom_draws = QuasiMonteCarlo.sample(
+        2^10,
+        custom_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(101))
+        )
+    )
+    @test keys(custom_draws) == (:x, :y, :z)
+    @test all(0.0 .<= custom_draws.x .<= 1.0)
+    @test all(custom_draws.x .<= custom_draws.y .<= custom_draws.x .+ 1.0)
+    @test mean(custom_draws.x) ≈ 0.5 atol = 5.0e-3
+    @test mean(custom_draws.y) ≈ 1.0 atol = 5.0e-3
+
+    # Unextended custom joint distributions fail clearly on the public transform_component hook.
+    unsupported_pop = _JointDistPopulation(_UnsupportedJoint(), Uniform(0.0, 1.0))
+    @test_throws MethodError QuasiMonteCarlo.sample(
+        8, unsupported_pop, QuasiMonteCarlo.SobolSample()
+    )
+
+    # Dimension validation catches row/column/length mismatches.
+    @test_throws DimensionMismatch transform_component(Normal(), zeros(2, 4))
+    @test_throws DimensionMismatch transform_component(MvNormal(zeros(2), I), zeros(3, 4))
+    @test_throws DimensionMismatch transform_component(
+        OrderedUniformSourceMassPair(; low = 1.0, high = 2.0), zeros(1, 4)
+    )
+    @test_throws DimensionMismatch QuasiMonteCarlo.sample(
+        8,
+        _JointDistPopulation(_BadColumnCountJoint(), Uniform(0.0, 1.0)),
+        QuasiMonteCarlo.SobolSample()
+    )
+    @test_throws DimensionMismatch QuasiMonteCarlo.sample(
+        8,
+        _JointDistPopulation(_BadColumnLengthJoint(), Uniform(0.0, 1.0)),
+        QuasiMonteCarlo.SobolSample()
     )
 end

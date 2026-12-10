@@ -20,6 +20,7 @@ include("io.jl")
 export AbstractPopulation,
     population_components,
     population_sites,
+    transform_component,
     COBA,
     COBA_SITES,
     read_population_file,

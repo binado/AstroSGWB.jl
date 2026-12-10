@@ -12,7 +12,7 @@ coordinates in quasi-Monte Carlo nets). From that definition, `AbstractPopulatio
 - `Random.rand([rng], pop, n)`: i.i.d. pseudo-random draws as a `NamedTuple`.
 - `Distributions.logpdf(pop, samples; sites)`: sum of log densities over the requested sites.
 - `QuasiMonteCarlo.sample(n, pop, alg; sites)`: quasi-Monte Carlo or random draws mapped
-  from the unit hypercube via inverse-CDF / Rosenblatt transforms.
+  from the unit hypercube via [`transform_component`](@ref).
 """
 abstract type AbstractPopulation end
 
@@ -111,41 +111,93 @@ function _validate_sampling_sites(pop::AbstractPopulation, sites::Tuple)
     return Tuple(site for site in valid if site in sites)
 end
 
-function _transform_component(
-        dist::UnivariateDistribution,
-        u::AbstractMatrix{<:Real},
-        row::Integer
+function _check_transform_rows(dist, u::AbstractMatrix{<:Real}, expected::Integer)
+    size(u, 1) == expected || throw(
+        DimensionMismatch(
+            "expected $expected unit-hypercube row(s) for $(typeof(dist)), got $(size(u, 1))"
+        )
     )
-    return (quantile.(Ref(dist), @view(u[row, :])),)
+    return nothing
 end
 
-function _transform_component(
-        law::OrderedUniformSourceMassPair,
-        u::AbstractMatrix{<:Real},
-        row::Integer
-    )
-    u1 = @view u[row, :]
-    u2 = @view u[row + 1, :]
+function _univariate_quantile(dist::UnivariateDistribution, u::AbstractVector{<:Real})
+    lo = isfinite(minimum(dist)) ? 0.0 : eps(Float64)
+    hi = isfinite(maximum(dist)) ? 1.0 : 1.0 - eps(Float64)
+    if lo == 0.0 && hi == 1.0
+        return Float64.(quantile.(Ref(dist), u))
+    end
+    return Float64.(quantile.(Ref(dist), clamp.(u, lo, hi)))
+end
+
+_unwhiten_mvnormal(dist::MvNormal, z::AbstractMatrix{<:Real}) =
+    Distributions.unwhiten(dist.Σ, z)
+
+_unwhiten_mvnormal(dist::AbstractMvNormal, z::AbstractMatrix{<:Real}) =
+    Distributions.unwhiten(cov(dist), z)
+
+"""
+    transform_component(dist, u::AbstractMatrix{<:Real}) -> Tuple{Vararg{Vector{Float64}}}
+
+Map a `d × n` matrix `u` of unit-hypercube coordinates in `[0, 1]^d` to a tuple of `d`
+sample vectors of length `n` distributed according to `dist` (where `d = length(dist)`).
+
+Built-in methods cover `UnivariateDistribution`, `AbstractMvNormal`, `MvLogNormal`,
+`Product`, [`OrderedUniformSourceMassPair`](@ref), and [`OrderedGaussianMassPair`](@ref).
+Custom joint component distributions can support `QuasiMonteCarlo.sample` on any
+[`AbstractPopulation`](@ref) by extending this function.
+"""
+function transform_component(dist, u::AbstractMatrix{<:Real})
+    throw(MethodError(transform_component, (dist, u)))
+end
+
+function transform_component(dist::UnivariateDistribution, u::AbstractMatrix{<:Real})
+    _check_transform_rows(dist, u, 1)
+    return (_univariate_quantile(dist, @view(u[1, :])),)
+end
+
+function transform_component(dist::AbstractMvNormal, u::AbstractMatrix{<:Real})
+    d = length(dist)
+    _check_transform_rows(dist, u, d)
+    lo = eps(Float64)
+    hi = 1.0 - eps(Float64)
+    std_normal = Normal()
+    # Clamp strictly inside (0, 1) so 32-bit scrambled nets hitting 0.0 stay finite.
+    z = quantile.(Ref(std_normal), clamp.(u, lo, hi))
+    x = _unwhiten_mvnormal(dist, z) .+ mean(dist)
+    return Tuple(Float64.(x[j, :]) for j in 1:d)
+end
+
+function transform_component(dist::MvLogNormal, u::AbstractMatrix{<:Real})
+    return map(col -> exp.(col), transform_component(dist.normal, u))
+end
+
+function transform_component(dist::Product, u::AbstractMatrix{<:Real})
+    d = length(dist)
+    _check_transform_rows(dist, u, d)
+    return Tuple(_univariate_quantile(dist.v[j], @view(u[j, :])) for j in 1:d)
+end
+
+function transform_component(law::OrderedUniformSourceMassPair, u::AbstractMatrix{<:Real})
+    _check_transform_rows(law, u, 2)
+    u1 = @view u[1, :]
+    u2 = @view u[2, :]
     primary = GWDistributions.MaxOfTwoUniforms(law.low, law.high - law.low)
-    m1 = quantile.(Ref(primary), u1)
-    m2 = @. law.low + (m1 - law.low) * u2
+    m1 = Float64.(quantile.(Ref(primary), u1))
+    m2 = Float64.(@. law.low + (m1 - law.low) * u2)
     return (m1, m2)
 end
 
-function _transform_component(
-        law::OrderedGaussianMassPair,
-        u::AbstractMatrix{<:Real},
-        row::Integer
-    )
-    u1 = @view u[row, :]
-    u2 = @view u[row + 1, :]
+function transform_component(law::OrderedGaussianMassPair, u::AbstractMatrix{<:Real})
+    _check_transform_rows(law, u, 2)
+    u1 = @view u[1, :]
+    u2 = @view u[2, :]
     component = Normal(law.mass_mean, law.mass_sigma)
     lo = eps(Float64)
     hi = 1.0 - eps(Float64)
     # Clamp strictly inside (0, 1) so 32-bit scrambled nets hitting 0.0 stay finite.
     s1 = @. sqrt(clamp(u1, lo, hi))
     s2 = @. clamp(u2, lo, hi) * s1
-    return (quantile.(Ref(component), s1), quantile.(Ref(component), s2))
+    return (Float64.(quantile.(Ref(component), s1)), Float64.(quantile.(Ref(component), s2)))
 end
 
 """
@@ -156,11 +208,11 @@ Draw `n` samples from `pop` using a `QuasiMonteCarlo.SamplingAlgorithm`, such as
 `SobolSample(; R = OwenScramble(; base = 2, rng))` for Owen-scrambled Sobol or
 `RandomSample(rng)` for i.i.d. pseudo-random draws.
 
-Unit-hypercube points are mapped onto `pop` via inverse-CDF / Rosenblatt transforms in
-canonical `population_sites(pop)` order, so leading components always occupy the leading
-QMC coordinates. Pass a subset of `sites` to omit unused coordinates (for example, omitting
-`:inclination` for a face-on catalog). For `SobolSample`, `n` must be a positive power of
-two.
+Unit-hypercube points are mapped onto each component of `pop` via
+[`transform_component`](@ref) in canonical `population_sites(pop)` order, so leading
+components always occupy the leading QMC coordinates. Pass a subset of `sites` to omit
+unused coordinates (for example, omitting `:inclination` for a face-on catalog). For
+`SobolSample`, `n` must be a positive power of two.
 """
 function QuasiMonteCarlo.sample(
         n::Integer,
@@ -177,8 +229,22 @@ function QuasiMonteCarlo.sample(
     for (key, dist) in population_components(pop)
         group = _component_sites(key)
         if first(group) in ordered_sites
-            append!(cols, _transform_component(dist, u, row))
-            row += length(group)
+            d = length(group)
+            transformed = transform_component(dist, @view(u[row:(row + d - 1), :]))
+            length(transformed) == d || throw(
+                DimensionMismatch(
+                    "transform_component for $(typeof(dist)) returned $(length(transformed)) column(s), expected $d"
+                )
+            )
+            for col in transformed
+                length(col) == n || throw(
+                    DimensionMismatch(
+                        "transform_component for $(typeof(dist)) returned column of length $(length(col)), expected $n"
+                    )
+                )
+                push!(cols, col isa Vector{Float64} ? col : Float64.(col))
+            end
+            row += d
         end
     end
     return NamedTuple{ordered_sites}(Tuple(cols))
