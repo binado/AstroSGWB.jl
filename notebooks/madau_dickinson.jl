@@ -10,10 +10,9 @@ md"""
 
 In this notebook, we infer the peak redshift and rise and decline slopes $(z_{\mathrm{peak}}, \gamma, \kappa)$ of the Madau–Dickinson merger-rate history from the astrophysical gravitational-wave background of binary neutron stars using Turing NUTS. Because many parameter combinations produce nearly the same background amplitude, the posterior follows a thin curved ridge through parameter space.
 
-!!! note "Deferred data generation and catalog assumptions"
-    External mock-data generation and HDF5 observation parsing are deferred: this notebook evaluates on noiseless fiducial pair cross-powers built from the model (mirroring `notebooks/mcmc.jl`), ready to swap in external observations later.
-
-    The reference catalog draws face-on uniform-mass BNS-like sources from `COBA` via Owen-scrambled Sobol sampling with `IMRPhenomXAS` waveforms (no tidal parameters; `CatalogModel` applies the `2/5` inclination average itself).
+The mock observation and the face-on reference catalog share the same COBA
+population and tidal waveform approximant. Set `observation.simulate` in the
+configuration cell to switch between a segmented mock and the fiducial mean.
 """
 
 # ╔═╡ 1a2b3c4d-0002-4a00-8000-000000000002
@@ -45,13 +44,15 @@ begin
     using Turing
     using Turing: VarName
 
-    using FrequencyDomainWaveforms: IMRPhenomXAS
+    using FrequencyDomainWaveforms: IMRPhenomXAS_NRTidalv3
     using GWBackground
     using GWBackground:
         CatalogModel,
         FlatLCDM,
         Network,
         ReferenceCatalog,
+        second_to_year,
+        simulate_background,
         SkySample,
         UniformWeights,
         detector_pairs,
@@ -60,13 +61,13 @@ begin
         spectral_density,
         spectral_snr,
         Ωgw
-    using GWPopulations: COBA, OrderedUniformSourceMassPair
+    using GWPopulations: COBA, OrderedUniformSourceMassPair, draw_event_pool
     using GWBackgroundInference:
         DenseGaussianLikelihood,
         DiagonalGaussianLikelihood,
         gwbackground_turing_model,
         mean_cross_power
-    using GWDistributions: madau_dickinson_rate
+    using GWDistributions: RedshiftDistribution, madau_dickinson_rate
 
     BLAS.set_num_threads(1)
 end
@@ -99,7 +100,15 @@ begin
 
     sample_only = (:zpeak, :γ, :κ)
 
-    observation_time = 1.0 # years
+    observation = (
+        simulate = true,
+        pool_size = 4096,
+        num_segments = 4,
+        segment_duration = 2048.0,  # seconds
+        detector_noise = true,
+    )
+    observation_time = observation.simulate ?
+        second_to_year(observation.num_segments * observation.segment_duration) : 1.0
     source_mass_range = (low = 1.0, high = 2.5) # solar masses
     num_sources = 16_384
     catalog_sampler = QuasiMonteCarlo.SobolSample(;
@@ -206,7 +215,7 @@ end
 md"""
 ## Reference catalog and likelihood
 
-A face-on reference catalog is generated once at the reference redshift and rescaled across Gauss–Legendre redshift nodes to evaluate the background spectrum. Because external mock-data generation is deferred, we score against the noiseless fiducial mean cross-power of the selected network.
+The model rescales a face-on reference catalog across Gauss–Legendre redshift nodes. The mock observation draws its events from the same fiducial merger history and redshift window.
 """
 
 # ╔═╡ 1a2b3c4d-0011-4a00-8000-000000000011
@@ -218,24 +227,16 @@ begin
         num_sources,
         _population,
         catalog_sampler;
-        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z),
+        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z, :lambda_1, :lambda_2),
     )
-    _samples = (
-        mass_1 = (1 + reference_redshift) .* _draws.source_frame_mass_1,
-        mass_2 = (1 + reference_redshift) .* _draws.source_frame_mass_2,
-        a_1 = abs.(_draws.spin_1z),
-        a_2 = abs.(_draws.spin_2z),
-        tilt_1 = ifelse.(_draws.spin_1z .>= 0, 0.0, π),
-        tilt_2 = ifelse.(_draws.spin_2z .>= 0, 0.0, π),
-    )
-    _generator = IMRPhenomXAS(;
+    _generator = IMRPhenomXAS_NRTidalv3(;
         minimum_frequency = first(catalog_frequencies),
-        reference_frequency = reference_frequency,
+        reference_frequency,
     )
     reference = ReferenceCatalog(
         catalog_frequencies,
         _generator,
-        _samples;
+        _draws;
         proposal_log_prob = zeros(num_sources),
         reference_redshift = reference_redshift,
         cosmology = _fiducial_cosmology,
@@ -255,16 +256,26 @@ model = CatalogModel(
 
 # ╔═╡ 1a2b3c4d-0013-4a00-8000-000000000013
 begin
-    # External observation loading/generation is deferred; replace `signal` with
-    # observed pair cross-powers when integrating simulated or real data.
-    _npair = length(detector_pairs(network))
-    signal = let
+    signal = if observation.simulate
+        rng = MersenneTwister(seed)
+        redshifts = RedshiftDistribution(;
+            params = fiducials, source_frame_distribution = merger_rate,
+            minimum_redshift, maximum_redshift,
+        )
+        pool = draw_event_pool(rng, _population, redshifts, observation.pool_size)
+        draw = simulate_background(
+            rng, pool.sources, _generator, network, frequencies;
+            observer_rate_hz = pool.observer_rate_hz,
+            num_segments = observation.num_segments,
+            segment_duration = observation.segment_duration,
+            simulate_detector_noise = observation.detector_noise,
+        )
+        @info "simulated mock observation" events = sum(draw.segment_counts)
+        draw.pair_spectral_density
+    else
+        npair = length(detector_pairs(network))
         provisional = DiagonalGaussianLikelihood(
-            model,
-            network,
-            frequencies,
-            zeros(_npair, length(frequencies));
-            observation_time = observation_time,
+            model, network, frequencies, zeros(npair, length(frequencies)); observation_time
         )
         mean_cross_power(provisional, fiducials)
     end

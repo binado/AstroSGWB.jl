@@ -11,7 +11,8 @@ The root repository is organized as a monorepo comprised of different small pack
 | Path | Role |
 |------|------|
 | [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, background simulation (re-exports cosmology helpers; `ForwardDiff` AD hook via package extension) |
-| [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Gaussian pair likelihoods (`DiagonalGaussianLikelihood`, `DenseGaussianLikelihood`) and Turing model construction (`Turing` via package extension) |
+| [`GWBackgroundInference/`](GWBackgroundInference/) | Gaussian pair likelihoods, including polarized shot noise in `DenseGaussianLikelihood`, and Turing model construction |
+| [`GWPopulations/`](GWPopulations/) | Intrinsic populations, event-pool draws, and population catalog I/O |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl, pinned at the commit that closed [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). Not a workspace member. |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
@@ -55,7 +56,20 @@ Population distributions come from `packages/GWDistributions` in
 5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood` in a single forward pass for `CatalogModel` (recording `total_merger_rate` and `importance_relative_ess`).
 6. Sample with Turing NUTS and save chains to netCDF via `InferenceObjects.convert_to_inference_data(chain)` + `InferenceObjects.to_netcdf`.
 
-New waveform catalogs will use `FrequencyDomainWaveforms` from [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) is a legacy Python accumulator and is not the catalog path.
+### Simulated BNS observations
+
+`GWPopulations.draw_event_pool` draws physical events and their observer-frame
+rate from a shared redshift distribution. Pass the columns and rate to
+`GWBackground.simulate_background` with a waveform generator, network,
+frequency grid, segment count, and segment duration. The simulator draws
+mergers into segments, projects their coherent strain, and optionally adds
+detector noise. Segment duration is in seconds and likelihood observation time
+is in Julian years.
+
+[`notebooks/madau_dickinson.jl`](notebooks/madau_dickinson.jl) fits a seeded
+segmented mock observation using the same COBA population and
+`IMRPhenomXAS_NRTidalv3` waveform for simulation and prediction. Its
+configuration cell controls the observing band, segmentation, and likelihood.
 
 ### Launch Pluto MCMC
 
@@ -69,10 +83,6 @@ julia --project=notebooks -e 'using Pkg; Pkg.instantiate(); using Pluto; Pluto.r
 
 Edit fiducials, hyperprior bounds, detectors, and sampler settings in the notebook's configuration cell. It builds a 700k-source `COBA` catalog (uniform BNS masses) with `IMRPhenomXAS` waveforms on a 5–200 Hz grid and a constant merger rate `R₀`; swap in a redshift-dependent rate for physical conclusions.
 
-### No headless runner
-
-`notebooks/mcmc.jl` is the only MCMC entry point. It reads no configuration file: detectors, fiducials, hyperprior, `sample_only`, sampler settings, and output paths are all inlined in its configuration cell. There are no config TOMLs or batch scripts Run it in Pluto (`just pluto`).
-
 ## Notebooks
 
 Notebooks live under [`notebooks/`](notebooks/) as Pluto (`.jl` with Pluto cell markers) or **Jupytext** “percent” Julia scripts. They activate the `notebooks/` project (`Pkg.activate(@__DIR__)`) and pull in `GWBackground` / `GWBackgroundInference` via path dependencies.
@@ -80,6 +90,7 @@ Notebooks live under [`notebooks/`](notebooks/) as Pluto (`.jl` with Pluto cell 
 | Notebook | Purpose |
 |----------|---------|
 | [`notebooks/mcmc.jl`](notebooks/mcmc.jl) | **Canonical** end-to-end `CatalogModel` build (700k-source COBA + IMRPhenomXAS catalog), Ω_GW plot, Turing NUTS, netCDF chain save. |
+| [`notebooks/madau_dickinson.jl`](notebooks/madau_dickinson.jl) | Segmented tidal BNS mock, Madau–Dickinson rate inference, and netCDF chain output. |
 
 ### Setup
 
