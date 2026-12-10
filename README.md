@@ -10,8 +10,8 @@ The root repository is organized as a monorepo comprised of different small pack
 
 | Path | Role |
 |------|------|
-| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, Gaussian pair likelihoods, background simulation (re-exports cosmology helpers) |
-| [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Turing model construction, log-posterior helpers, chain I/O |
+| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, background simulation (re-exports cosmology helpers; `ForwardDiff` AD hook via package extension) |
+| [`GWBackgroundInference/`](GWBackgroundInference/) | Inference layer on top of `GWBackground`: Gaussian pair likelihoods (`DiagonalGaussianLikelihood`, `DenseGaussianLikelihood`) and Turing model construction (`Turing` via package extension) |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl, pinned at the commit that closed [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). Not a workspace member. |
 | [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) | FLRW cosmology (`FlatLCDM`, `FlatWCDM`, `FlatW0WaCDM`). Not a workspace member; declared as a git source. |
 | [`notebooks/`](notebooks/) | **Canonical MCMC workflows** (Pluto / Jupytext): model configuration, NUTS sampling, diagnostics. |
@@ -50,7 +50,7 @@ Population distributions come from `packages/GWDistributions` in
 
 1. Build a [`ReferenceCatalog`](GWBackground/src/catalog/reference.jl) of face-on intensities on a linear frequency grid.
 2. Wrap it in a `CatalogModel`. `H0` scales the spectrum as `φ⁻¹` and `R₀` as `φ`, with the catalog reference distance held fixed.
-3. Score detector pairs with `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood` (`AbstractGaussianLikelihood`). `InspiralBackground` also implements `spectral_density(model, Λ)` and plugs into the same likelihoods.
+3. Score detector pairs with `GWBackgroundInference.DiagonalGaussianLikelihood` or `GWBackgroundInference.DenseGaussianLikelihood` (`AbstractGaussianLikelihood`). `InspiralBackground` also implements `spectral_density(model, Λ)` and plugs into the same likelihoods.
 4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
 5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood` in a single forward pass for `CatalogModel` (recording `total_merger_rate` and `importance_relative_ess`).
 6. Sample with Turing NUTS and save chains to netCDF via `InferenceObjects.convert_to_inference_data(chain)` + `InferenceObjects.to_netcdf`.

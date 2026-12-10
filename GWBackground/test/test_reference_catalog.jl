@@ -1,6 +1,7 @@
 using FrequencyDomainWaveforms: TaylorF2
 using ForwardDiff
 using GWBackground:
+    GWBackground,
     CatalogModel,
     FlatLCDM,
     FlatWCDM,
@@ -10,6 +11,7 @@ using GWBackground:
     JULIAN_YEAR_SEC,
     ReferenceCatalog,
     E,
+    forward,
     hubble_distance,
     phinney_kernel,
     propagation_distance_ratio,
@@ -330,4 +332,15 @@ end
         reshape([log(5.0)], 1, 1), reference
     )
     @test below[1, 1] == 1 && below_fraction[1, 1] == 0.0
+end
+
+@testset "ForwardDiff extension and public forward hook" begin
+    @test Base.get_extension(GWBackground, :GWBackgroundForwardDiffExt) !== nothing
+    catalog = _catalog(fill(1.0e-46, 5), fill(2.0e-46, 5))
+    model = _model(catalog)
+    pass_default = forward(model, _Λ)
+    @test pass_default.intensity_second_moment === nothing
+    @test pass_default.spectral_density ≈ spectral_density(model, _Λ)
+    pass_dense = forward(model, _Λ, Val(true))
+    @test pass_dense.intensity_second_moment ≈ intensity_second_moment(model, _Λ)
 end

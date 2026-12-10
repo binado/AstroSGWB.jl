@@ -328,15 +328,14 @@ begin
         OrderedUniformSourceMassPair,
         effective_psd,
         CatalogModel,
-        DiagonalGaussianLikelihood,
         FlatLCDM,
         Network,
         ReferenceCatalog,
         detector_pairs,
-        mean_cross_power,
         spectral_density,
         Ωgw
-    using GWBackgroundInference: gwbackground_turing_model
+    using GWBackgroundInference:
+        DiagonalGaussianLikelihood, gwbackground_turing_model, mean_cross_power
     using Distributions: Uniform
     using InferenceObjects: InferenceObjects
     # `to_netcdf` lives in InferenceObjects' NCDatasets extension, which only

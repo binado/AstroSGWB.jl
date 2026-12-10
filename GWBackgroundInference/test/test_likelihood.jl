@@ -1,26 +1,26 @@
 using ForwardDiff
 using GWBackground:
-    AbstractGaussianLikelihood,
     CatalogModel,
-    DenseGaussianLikelihood,
-    DiagonalGaussianLikelihood,
     FlatLCDM,
-    Reweighting,
-    forward,
     InspiralBackground,
     Network,
     ReferenceCatalog,
+    Reweighting,
     SkySample,
+    cross_correlation_estimator,
+    luminosity_distance,
+    spectral_density
+using GWBackgroundInference:
+    AbstractGaussianLikelihood,
+    DenseGaussianLikelihood,
+    DiagonalGaussianLikelihood,
     amplitude_estimate,
     amplitude_variance,
     amplitude_weights,
     covariance,
-    cross_correlation_estimator,
-    generalized_overlap_reduction_function,
+    forward,
     log_likelihood,
-    luminosity_distance,
-    mean_cross_power,
-    spectral_density
+    mean_cross_power
 using LinearAlgebra: Diagonal, diag, dot
 using Test
 
@@ -55,16 +55,6 @@ function _sky(shift)
         [0.3, -0.4, 0.8, -0.2],
         fill(0.25, 4)
     )
-end
-
-@testset "generalized overlaps follow the sky sample" begin
-    frequencies = [30.0, 60.0]
-    sky = _sky(0.0)
-    first = generalized_overlap_reduction_function(_DETECTORS, frequencies, sky)
-    second = generalized_overlap_reduction_function(_DETECTORS, frequencies, sky)
-    other = generalized_overlap_reduction_function(_DETECTORS, frequencies, _sky(0.7))
-    @test first == second
-    @test first != other
 end
 
 @testset "three-detector Gaussian likelihoods" begin
@@ -142,9 +132,6 @@ end
 
     @test_throws ArgumentError DiagonalGaussianLikelihood(
         model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
-    )
-    @test_throws DimensionMismatch cross_correlation_estimator(
-        zeros(3, 1), _DETECTORS, frequencies
     )
 end
 

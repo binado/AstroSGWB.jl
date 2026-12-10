@@ -1,23 +1,27 @@
 using Distributions: Uniform, logpdf
 using GWBackground:
     CatalogModel,
-    DenseGaussianLikelihood,
-    DiagonalGaussianLikelihood,
     FlatLCDM,
     InspiralBackground,
     Network,
     ReferenceCatalog,
     SkySample,
     importance_relative_ess,
-    log_likelihood,
     luminosity_distance,
-    mean_cross_power,
     spectral_density,
     total_merger_rate
-using GWBackgroundInference: gwbackground_turing_model
+using GWBackgroundInference:
+    GWBackgroundInference,
+    DenseGaussianLikelihood,
+    DiagonalGaussianLikelihood,
+    gwbackground_turing_model,
+    log_likelihood,
+    mean_cross_power
 using Test
 using Turing
 using Turing: DynamicPPL
+
+@test Base.get_extension(GWBackgroundInference, :GWBackgroundInferenceTuringExt) !== nothing
 
 @model function _full_prior()
     H0 ~ Uniform(40.0, 100.0)

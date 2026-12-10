@@ -49,8 +49,6 @@ begin
     using GWBackground:
         COBA,
         CatalogModel,
-        DenseGaussianLikelihood,
-        DiagonalGaussianLikelihood,
         FlatLCDM,
         Network,
         OrderedUniformSourceMassPair,
@@ -60,11 +58,14 @@ begin
         detector_pairs,
         effective_psd,
         frequency_bin_width,
-        mean_cross_power,
         spectral_density,
         spectral_snr,
         Ωgw
-    using GWBackgroundInference: gwbackground_turing_model
+    using GWBackgroundInference:
+        DenseGaussianLikelihood,
+        DiagonalGaussianLikelihood,
+        gwbackground_turing_model,
+        mean_cross_power
     using GWDistributions: madau_dickinson_rate
 
     BLAS.set_num_threads(1)

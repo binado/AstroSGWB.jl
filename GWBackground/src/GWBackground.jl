@@ -2,20 +2,18 @@
     GWBackground
 
 Astrophysical stochastic gravitational-wave background modeling: reference catalogs,
-redshift grids, detector networks, spectral-density models and Gaussian likelihoods.
-Turing model construction lives in the `GWBackgroundInference` package.
+redshift grids, detector networks and spectral-density models. Gaussian likelihoods and
+Turing model construction live in the `GWBackgroundInference` package.
 
 Production catalogs are [`ReferenceCatalog`](@ref)s built from `FrequencyDomainWaveforms`
 and scored through [`CatalogModel`](@ref). Inference state is a flat hyperparameter
-`NamedTuple`; detector state (banded `frequencies`, network [`effective_psd`](@ref),
-observation time in years) is passed to likelihoods as flattened arrays.
+`NamedTuple`.
 """
 module GWBackground
 
 using DataInterpolations: LinearInterpolation
 using Distributions
 using FastGaussQuadrature: gausslegendre
-using ForwardDiff
 using HDF5
 using LinearAlgebra
 using Random
@@ -43,7 +41,6 @@ include("detector/network.jl")
 include("detector/overlap.jl")
 include("detector/effective_psd.jl")
 include("detector/observation.jl")
-include("likelihood.jl")
 include("inspiral.jl")
 include("simulation.jl")
 include("snr.jl")
@@ -63,15 +60,6 @@ export ReferenceCatalog,
     total_merger_rate,
     intensity_second_moment,
     importance_relative_ess,
-    AbstractGaussianLikelihood,
-    DiagonalGaussianLikelihood,
-    DenseGaussianLikelihood,
-    mean_cross_power,
-    covariance,
-    log_likelihood,
-    amplitude_weights,
-    amplitude_estimate,
-    amplitude_variance,
     cross_correlation_estimator,
     InspiralBackground,
     uniform_cumulative_mass_moment,
