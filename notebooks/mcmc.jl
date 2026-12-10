@@ -13,7 +13,7 @@ In this notebook, we perform Bayesian inference on the cosmological and astrophy
 This notebook is the only MCMC entry point and reads no configuration file: every setting lives in the configuration cell below.
 
 !!! note "Catalog"
-    The reference catalog is 700k face-on BNS-like sources drawn from `COBA` with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are not forwarded: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent scalar `merger_rate(z, Λ)` for a physical population.
+    The reference catalog is 2^19 (524,288) face-on BNS-like sources drawn from `COBA` via Owen-scrambled Sobol sampling with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are omitted from the draw: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent scalar `merger_rate(z, Λ)` for a physical population.
 """
 
 # ╔═╡ 9a4b3c2d-5f6e-4b7a-8c1d-2e3f4a5b6c7d
@@ -72,7 +72,10 @@ begin
     local_merger_rate = 161.0 # Matches COBA simulations
 
     # Reference catalog: COBA source-frame population, IMRPhenomXAS waveforms.
-    num_sources = 700_000
+    num_sources = 2^19 # power of two for Sobol
+    catalog_sampler = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(seed))
+    )
     catalog_frequencies = range(5.0, 200.0; step = 0.5)
     source_mass_range = (low = 1.0, high = 2.5) # uniform ordered pair, solar masses
     reference_redshift = 0.05
@@ -119,9 +122,14 @@ begin
     frequencies = range(20.0; step = 4.0, length = 16)
     fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
     population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
-    draws = rand(Random.default_rng(), population, num_sources)
+    draws = QuasiMonteCarlo.sample(
+        num_sources,
+        population,
+        catalog_sampler;
+        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z),
+    )
     # `ReferenceCatalog` wants detector-frame masses at `reference_redshift` and bilby
-    # aligned spins. COBA tides and inclination are dropped (no tides; face-on catalog).
+    # aligned spins. COBA tides and inclination are omitted (no tides; face-on catalog).
     samples = (
         mass_1 = (1 + reference_redshift) .* draws.source_frame_mass_1,
         mass_2 = (1 + reference_redshift) .* draws.source_frame_mass_2,
@@ -324,8 +332,6 @@ begin
     using GWBackground
     using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground:
-        COBA,
-        OrderedUniformSourceMassPair,
         effective_psd,
         CatalogModel,
         FlatLCDM,
@@ -334,6 +340,7 @@ begin
         detector_pairs,
         spectral_density,
         Ωgw
+    using GWPopulations: COBA, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DiagonalGaussianLikelihood, gwbackground_turing_model, mean_cross_power
     using Distributions: Uniform
@@ -345,6 +352,7 @@ begin
     using AdvancedHMC
     using ADTypes
     using Enzyme
+    import QuasiMonteCarlo
     using Random
     using Logging
     using FlexiChains

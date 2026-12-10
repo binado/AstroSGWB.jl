@@ -29,8 +29,6 @@ using BackgroundCosmology
 import BackgroundCosmology: luminosity_distance
 
 include("redshift.jl")
-include("populations/coba.jl")
-include("populations/io.jl")
 include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
@@ -69,7 +67,6 @@ export ReferenceCatalog,
     simulate_background,
     write_background,
     read_background,
-    read_population_file,
     BACKGROUND_FORMAT_VERSION
 
 # Detector network. Detector geometry is GWDetectors.Detector and noise curves are
@@ -122,8 +119,6 @@ export OrderedUniformSourceMassPair,
     UniformAlignedSpin,
     UniformTidal,
     UniformCosine,
-    COBA,
-    COBA_SITES,
     AlignedSpinChiSimple,
     AbstractSourceFrame,
     RedshiftInterpolatedDistribution

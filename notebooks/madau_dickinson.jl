@@ -13,7 +13,7 @@ In this notebook, we infer the peak redshift and rise and decline slopes $(z_{\m
 !!! note "Deferred data generation and catalog assumptions"
     External mock-data generation and HDF5 observation parsing are deferred: this notebook evaluates on noiseless fiducial pair cross-powers built from the model (mirroring `notebooks/mcmc.jl`), ready to swap in external observations later.
 
-    The reference catalog draws face-on uniform-mass BNS-like sources from `COBA` with `IMRPhenomXAS` waveforms (no tidal parameters; `CatalogModel` applies the `2/5` inclination average itself).
+    The reference catalog draws face-on uniform-mass BNS-like sources from `COBA` via Owen-scrambled Sobol sampling with `IMRPhenomXAS` waveforms (no tidal parameters; `CatalogModel` applies the `2/5` inclination average itself).
 """
 
 # ╔═╡ 1a2b3c4d-0002-4a00-8000-000000000002
@@ -41,17 +41,16 @@ begin
     using LaTeXStrings
     using NCDatasets: NCDatasets
     using PairPlots
+    import QuasiMonteCarlo
     using Turing
     using Turing: VarName
 
     using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground
     using GWBackground:
-        COBA,
         CatalogModel,
         FlatLCDM,
         Network,
-        OrderedUniformSourceMassPair,
         ReferenceCatalog,
         SkySample,
         UniformWeights,
@@ -61,6 +60,7 @@ begin
         spectral_density,
         spectral_snr,
         Ωgw
+    using GWPopulations: COBA, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DenseGaussianLikelihood,
         DiagonalGaussianLikelihood,
@@ -102,6 +102,9 @@ begin
     observation_time = 1.0 # years
     source_mass_range = (low = 1.0, high = 2.5) # solar masses
     num_sources = 16_384
+    catalog_sampler = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(seed))
+    )
     catalog_frequencies = range(5.0, 4000.0; step = 1.0)
     reference_frequency = 20.0
     # Start strictly above C1's tabulated PSD lower bound (5.000000000000001 Hz).
@@ -211,7 +214,12 @@ begin
     @info "building reference catalog" detectors = join(network.names, ",") num_sources
     _fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
     _population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
-    _draws = rand(MersenneTwister(seed), _population, num_sources)
+    _draws = QuasiMonteCarlo.sample(
+        num_sources,
+        _population,
+        catalog_sampler;
+        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z),
+    )
     _samples = (
         mass_1 = (1 + reference_redshift) .* _draws.source_frame_mass_1,
         mass_2 = (1 + reference_redshift) .* _draws.source_frame_mass_2,
