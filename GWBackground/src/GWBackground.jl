@@ -16,7 +16,6 @@ using Distributions
 using FastGaussQuadrature: gausslegendre
 using HDF5
 using LinearAlgebra
-import QuasiMonteCarlo
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDetectors: Detector, detector_tensor, antenna_pattern, time_delay_from_geocenter
@@ -30,9 +29,6 @@ using BackgroundCosmology
 import BackgroundCosmology: luminosity_distance
 
 include("redshift.jl")
-include("populations/population.jl")
-include("populations/coba.jl")
-include("populations/io.jl")
 include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
@@ -71,7 +67,6 @@ export ReferenceCatalog,
     simulate_background,
     write_background,
     read_background,
-    read_population_file,
     BACKGROUND_FORMAT_VERSION
 
 # Detector network. Detector geometry is GWDetectors.Detector and noise curves are
@@ -119,16 +114,11 @@ export madau_dickinson_source_frame_distribution,
     normalizer
 
 # Priors
-export AbstractPopulation,
-    population_components,
-    population_sites,
-    OrderedUniformSourceMassPair,
+export OrderedUniformSourceMassPair,
     OrderedGaussianMassPair,
     UniformAlignedSpin,
     UniformTidal,
     UniformCosine,
-    COBA,
-    COBA_SITES,
     AlignedSpinChiSimple,
     AbstractSourceFrame,
     RedshiftInterpolatedDistribution

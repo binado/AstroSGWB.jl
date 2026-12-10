@@ -5,6 +5,7 @@ fmt-check:
     git ls-files -z -- '*.jl' | xargs -0 julia --project=@runic -m Runic --check
 
 test:
+    julia --project=GWPopulations -e 'using Pkg; Pkg.test()'
     julia --project=GWBackground -e 'using Pkg; Pkg.test()'
     julia --project=GWBackgroundInference -e 'using Pkg; Pkg.test()'
 

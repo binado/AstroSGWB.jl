@@ -17,7 +17,6 @@ GWParameterConversion = "8025f710-d0ad-4738-9700-57195c00f751"
 GWSeries = "c6f5b3e8-0a6d-4d75-a48c-df33b132a8df"
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
-QuasiMonteCarlo = "8a4e6c94-4038-4cdc-81c3-7e6ffdb2a71b"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 
 [weakdeps]
@@ -53,7 +52,6 @@ GWDistributions = "0.3"
 GWNoise = "0.3"
 HDF5 = "0.17"
 NPZ = "0.4.3"
-QuasiMonteCarlo = "0.5.1"
 julia = "1.13"
 
 [extras]

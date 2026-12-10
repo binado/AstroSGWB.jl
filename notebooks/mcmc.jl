@@ -332,8 +332,6 @@ begin
     using GWBackground
     using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground:
-        COBA,
-        OrderedUniformSourceMassPair,
         effective_psd,
         CatalogModel,
         FlatLCDM,
@@ -342,6 +340,7 @@ begin
         detector_pairs,
         spectral_density,
         Ωgw
+    using GWPopulations: COBA, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DiagonalGaussianLikelihood, gwbackground_turing_model, mean_cross_power
     using Distributions: Uniform

@@ -48,11 +48,9 @@ begin
     using FrequencyDomainWaveforms: IMRPhenomXAS
     using GWBackground
     using GWBackground:
-        COBA,
         CatalogModel,
         FlatLCDM,
         Network,
-        OrderedUniformSourceMassPair,
         ReferenceCatalog,
         SkySample,
         UniformWeights,
@@ -62,6 +60,7 @@ begin
         spectral_density,
         spectral_snr,
         Ωgw
+    using GWPopulations: COBA, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DenseGaussianLikelihood,
         DiagonalGaussianLikelihood,

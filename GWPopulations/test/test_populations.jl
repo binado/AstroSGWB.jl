@@ -1,6 +1,6 @@
 using Test
 using ForwardDiff
-using GWBackground
+using GWPopulations
 using Distributions: cdf, insupport, logpdf, Normal, quantile, Uniform
 import QuasiMonteCarlo
 using Random
@@ -140,7 +140,7 @@ end
     @test var(gdraws.source_frame_mass_2) ≈ σ^2 * (1 - 1 / π) atol = 3.0e-3
 
     # Boundary clamping keeps Gaussian Rosenblatt transform finite even at u = 0 or 1.
-    m1_edge, m2_edge = GWBackground._transform_component(
+    m1_edge, m2_edge = GWPopulations._transform_component(
         OrderedGaussianMassPair(; mass_mean = μ, mass_sigma = σ),
         [0.0 1.0; 0.0 1.0],
         1
@@ -207,7 +207,7 @@ struct _ToyPopulation <: AbstractPopulation
     inclination::UniformCosine
 end
 
-GWBackground.population_components(pop::_ToyPopulation) = (
+GWPopulations.population_components(pop::_ToyPopulation) = (
     (:m1, :m2) => pop.mass,
     :chi => pop.chi,
     :inclination => pop.inclination,

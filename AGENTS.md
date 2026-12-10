@@ -6,6 +6,7 @@ Julia workspace for astrophysical stochastic gravitational-wave background (SGWB
 
 - `GWBackground/`: physics and array kernels, catalogs. See its `AGENTS.md`.
 - `GWBackgroundInference/`: Gaussian likelihoods and Turing/AdvancedHMC wrappers. See its `AGENTS.md`.
+- `GWPopulations/`: intrinsic source populations (`AbstractPopulation`, `COBA`), QMC/i.i.d. sampling, and catalogue I/O. See its `AGENTS.md`.
 - `notebooks/mcmc.jl`: the single, config-free production MCMC entry point; all settings live in its configuration cell.
 - `scripts/`: developer utilities (chain tools, fixture generation, noise-curve sync).
 
