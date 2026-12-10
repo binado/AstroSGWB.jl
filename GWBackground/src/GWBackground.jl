@@ -30,6 +30,7 @@ using BackgroundCosmology
 import BackgroundCosmology: luminosity_distance
 
 include("redshift.jl")
+include("populations/population.jl")
 include("populations/coba.jl")
 include("populations/io.jl")
 include("constants.jl")
@@ -118,7 +119,10 @@ export madau_dickinson_source_frame_distribution,
     normalizer
 
 # Priors
-export OrderedUniformSourceMassPair,
+export AbstractPopulation,
+    population_components,
+    population_sites,
+    OrderedUniformSourceMassPair,
     OrderedGaussianMassPair,
     UniformAlignedSpin,
     UniformTidal,

@@ -1,7 +1,7 @@
 using Test
 using ForwardDiff
 using GWBackground
-using Distributions: cdf, insupport, logpdf, Normal, quantile
+using Distributions: cdf, insupport, logpdf, Normal, quantile, Uniform
 import QuasiMonteCarlo
 using Random
 using Statistics: mean, var
@@ -140,10 +140,10 @@ end
     @test var(gdraws.source_frame_mass_2) ≈ σ^2 * (1 - 1 / π) atol = 3.0e-3
 
     # Boundary clamping keeps Gaussian Rosenblatt transform finite even at u = 0 or 1.
-    m1_edge, m2_edge = GWBackground._transform_mass_pair(
+    m1_edge, m2_edge = GWBackground._transform_component(
         OrderedGaussianMassPair(; mass_mean = μ, mass_sigma = σ),
-        [0.0, 1.0],
-        [0.0, 1.0]
+        [0.0 1.0; 0.0 1.0],
+        1
     )
     @test all(isfinite, m1_edge) && all(isfinite, m2_edge)
     @test all(m1_edge .>= m2_edge)
@@ -198,5 +198,53 @@ end
     )
     @test_throws ArgumentError QuasiMonteCarlo.sample(
         8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:spin_1z, :spin_1z)
+    )
+end
+
+struct _ToyPopulation <: AbstractPopulation
+    mass::OrderedUniformSourceMassPair{Float64}
+    chi::Uniform{Float64}
+    inclination::UniformCosine
+end
+
+GWBackground.population_components(pop::_ToyPopulation) = (
+    (:m1, :m2) => pop.mass,
+    :chi => pop.chi,
+    :inclination => pop.inclination,
+)
+
+@testset "generic AbstractPopulation QMC, rand, and logpdf" begin
+    @test COBA <: AbstractPopulation
+    coba = COBA(OrderedUniformSourceMassPair, (low = 1.0, high = 2.5))
+    @test population_sites(coba) == COBA_SITES
+
+    toy = _ToyPopulation(
+        OrderedUniformSourceMassPair(; low = 5.0, high = 15.0),
+        Uniform(-0.5, 0.5),
+        UniformCosine(),
+    )
+    @test population_sites(toy) == (:m1, :m2, :chi, :inclination)
+
+    iid = rand(MersenneTwister(1), toy, 12)
+    @test keys(iid) == (:m1, :m2, :chi, :inclination)
+    @test all(iid.m1 .>= iid.m2)
+    @test all(isfinite, logpdf(toy, iid))
+
+    sobol = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(12))
+    )
+    draws = QuasiMonteCarlo.sample(2^11, toy, sobol)
+    @test keys(draws) == (:m1, :m2, :chi, :inclination)
+    @test all(draws.m1 .>= draws.m2)
+    @test mean(draws.m1) ≈ 5.0 + 20.0 / 3 atol = 5.0e-2
+    @test mean(draws.m2) ≈ 5.0 + 10.0 / 3 atol = 5.0e-2
+    @test mean(draws.chi) ≈ 0.0 atol = 5.0e-3
+    @test all(isfinite, logpdf(toy, draws))
+
+    sub = QuasiMonteCarlo.sample(8, toy, QuasiMonteCarlo.SobolSample(); sites = (:chi,))
+    @test keys(sub) == (:chi,)
+    @test length(sub.chi) == 8
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, toy, QuasiMonteCarlo.SobolSample(); sites = (:m1,)
     )
 end
