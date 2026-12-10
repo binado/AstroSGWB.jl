@@ -27,12 +27,12 @@ ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 # Repeating `../…` here makes Pkg's manifest-path check fail inside the workspace.
 # GravitationalWaves.jl#75 (closes #73). Distributions, including the LAL megaparsec.
 GWDistributions = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDistributions", rev = "790f4ade68a73afd63d639f0ecd72b4c0833a659"}
-FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
+FrequencyDomainWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/FrequencyDomainWaveforms", rev = "4e97a46933abf20e6383c847704833207581afae"}
 # FrequencyDomainWaveforms' own [sources] are relative paths. Those siblings are not
 # on disk during resolve, so the same commit is declared here.
-AbstractWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/AbstractWaveforms", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
-GWParameterConversion = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWParameterConversion", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
-GWSeries = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWSeries", rev = "051c9da22f93de61f8e937bec1d2da468b82466d"}
+AbstractWaveforms = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/AbstractWaveforms", rev = "4e97a46933abf20e6383c847704833207581afae"}
+GWParameterConversion = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWParameterConversion", rev = "4e97a46933abf20e6383c847704833207581afae"}
+GWSeries = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWSeries", rev = "4e97a46933abf20e6383c847704833207581afae"}
 GWDetectors = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWDetectors", rev = "f47adf64bf08b3f1e67a26cc9dff29c4bc2cd1ed"}
 GWNoise = {url = "https://github.com/binado/GravitationalWaves.jl", subdir = "packages/GWNoise", rev = "f47adf64bf08b3f1e67a26cc9dff29c4bc2cd1ed"}
 BackgroundCosmology = {url = "https://github.com/binado/BackgroundCosmology.jl", rev = "134040163d90df97aeb2b6bd1b964299e562c9f6"}

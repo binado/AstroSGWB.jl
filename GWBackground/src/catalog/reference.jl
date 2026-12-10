@@ -107,11 +107,12 @@ end
 """
     ReferenceCatalog(frequencies, generator, samples; kwargs...)
 
-Generate face-on intensities with `polarization_power`. `samples` holds the
-intrinsic columns, whose masses must be **detector-frame at `reference_redshift`**:
-`CatalogModel` rescales the template by `(1+z)/(1+z_ref)`, so source-frame masses would
-mis-set it. The waveforms sit at `reference_redshift`, face-on (`theta_jn = 0`), at the
-gravitational-wave luminosity distance `Ξ(z) d_L(z)`.
+Generate face-on intensities with `polarization_power`. The waveform uses
+`reference_redshift` to convert `source_frame_mass_1` and `source_frame_mass_2` to
+detector-frame masses. If `samples` supplies `detector_frame_mass_1/2` or `mass_1/2`
+instead, those masses must already be in the detector frame at `reference_redshift`.
+Waveforms are generated with `theta_jn = 0` at the gravitational-wave luminosity
+distance `Ξ(z) d_L(z)`. The catalog stores the original sample columns.
 """
 function ReferenceCatalog(
         frequencies::AbstractRange{<:Real},
@@ -131,7 +132,7 @@ function ReferenceCatalog(
         _distance_ratio(reference_redshift, Ξ₀, Ξₙ)
     sources = map(1:nsource) do index
         source = NamedTuple{keys(samples)}(ntuple(k -> samples[k][index], length(samples)))
-        return merge(source, (; luminosity_distance = distance, theta_jn = 0.0))
+        return merge(source, (; redshift = reference_redshift, luminosity_distance = distance, theta_jn = 0.0))
     end
     return ReferenceCatalog(;
         frequencies = Float64.(collect(frequencies)),
