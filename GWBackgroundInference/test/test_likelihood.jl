@@ -13,6 +13,7 @@ using GWBackground:
     spectral_density,
     stokes_overlap_reduction_functions,
     year_to_second
+using Distributions: MvNormal, logpdf
 using GWBackgroundInference:
     AbstractGaussianLikelihood,
     DenseGaussianLikelihood,
@@ -25,7 +26,7 @@ using GWBackgroundInference:
     forward,
     log_likelihood,
     mean_cross_power
-using LinearAlgebra: Diagonal, diag, dot
+using LinearAlgebra: Diagonal, Symmetric, diag, dot
 using Test
 
 function _likelihood_model()
@@ -173,6 +174,27 @@ end
     @test_throws ArgumentError DiagonalGaussianLikelihood(
         model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
     )
+end
+
+@testset "dense log likelihood is the Gaussian density of its mean and covariance" begin
+    model = _likelihood_model()
+    # Detector and shot noise both scale as 1/T, so only the rate can make shot noise dominate.
+    Λ = merge(_Λ, (; R₀ = 3.0e6))
+    frequencies = [30.0, 60.0]
+    diagonal = DiagonalGaussianLikelihood(
+        model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0
+    )
+    observed = 1.3 .* mean_cross_power(diagonal, Λ)
+    dense = DenseGaussianLikelihood(
+        model, _DETECTORS, frequencies, observed, _sky(0.0); observation_time = 1.0
+    )
+    flatten(x) = vec(permutedims(x))
+    reference(C) = logpdf(
+        MvNormal(flatten(mean_cross_power(dense, Λ)), Symmetric(Matrix(C))), flatten(observed)
+    )
+    full = reference(covariance(dense, Λ))
+    @test !isapprox(full, reference(covariance_components(dense, Λ).detector); rtol = 1.0e-3)
+    @test log_likelihood(dense, Λ) ≈ full rtol = 1.0e-10
 end
 
 function _reweighted_model()
