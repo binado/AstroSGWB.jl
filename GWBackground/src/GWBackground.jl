@@ -16,6 +16,7 @@ using Distributions
 using FastGaussQuadrature: gausslegendre
 using HDF5
 using LinearAlgebra
+import QuasiMonteCarlo
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
 using GWDetectors: Detector, detector_tensor, antenna_pattern, time_delay_from_geocenter

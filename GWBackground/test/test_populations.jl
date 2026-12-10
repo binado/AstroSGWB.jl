@@ -2,7 +2,9 @@ using Test
 using ForwardDiff
 using GWBackground
 using Distributions: cdf, insupport, logpdf, Normal, quantile
+import QuasiMonteCarlo
 using Random
+using Statistics: mean, var
 
 @testset "ordered mass, spin, tide, and cosine laws" begin
     uniform = OrderedUniformSourceMassPair(; low = 1.1, high = 2.5)
@@ -77,4 +79,124 @@ end
     only_spin = logpdf(pop, (; spin_1z = samples.spin_1z); sites = (:spin_1z,))
     @test length(only_spin) == 6 && all(isfinite, only_spin)
     @test_throws ArgumentError logpdf(pop, samples; sites = ())
+end
+
+@testset "COBA QuasiMonteCarlo sampling" begin
+    uniform_pop = COBA(OrderedUniformSourceMassPair, (low = 1.0, high = 2.5))
+    sobol = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(42))
+    )
+    n = 2^12
+    draws = QuasiMonteCarlo.sample(n, uniform_pop, sobol)
+    @test keys(draws) == COBA_SITES
+    @test all(col -> length(col) == n, draws)
+    @test all(draws.source_frame_mass_1 .>= draws.source_frame_mass_2)
+    @test all(1.0 .<= draws.source_frame_mass_2) && all(draws.source_frame_mass_1 .<= 2.5)
+    @test all(abs.(draws.spin_1z) .<= 0.05) && all(abs.(draws.spin_2z) .<= 0.05)
+    @test all(0.0 .<= draws.lambda_1 .<= 2000.0) && all(0.0 .<= draws.lambda_2 .<= 2000.0)
+    @test all(0.0 .<= draws.inclination .<= π)
+    @test all(isfinite, logpdf(uniform_pop, draws))
+
+    # Exact moments for ordered uniform pair on [1.0, 2.5] and isotropic cosine inclination.
+    @test mean(draws.source_frame_mass_1) ≈ 2.0 atol = 5.0e-3
+    @test mean(draws.source_frame_mass_2) ≈ 1.5 atol = 5.0e-3
+    @test var(draws.source_frame_mass_1) ≈ (1.5^2) / 18 atol = 5.0e-3
+    @test var(draws.source_frame_mass_2) ≈ (1.5^2) / 18 atol = 5.0e-3
+    @test mean(draws.spin_1z) ≈ 0.0 atol = 1.0e-3
+    @test mean(draws.lambda_1) ≈ 1000.0 atol = 5.0
+    @test mean(cos.(draws.inclination)) ≈ 0.0 atol = 5.0e-3
+    @test mean(abs2, cos.(draws.inclination)) ≈ 1 / 3 atol = 5.0e-3
+
+    # Reproducibility with seeded OwenScramble.
+    sobol_a = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(7))
+    )
+    sobol_b = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(7))
+    )
+    sobol_c = QuasiMonteCarlo.SobolSample(;
+        R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(8))
+    )
+    @test QuasiMonteCarlo.sample(16, uniform_pop, sobol_a) ==
+        QuasiMonteCarlo.sample(16, uniform_pop, sobol_b)
+    @test QuasiMonteCarlo.sample(16, uniform_pop, sobol_a) !=
+        QuasiMonteCarlo.sample(16, uniform_pop, sobol_c)
+
+    # Ordered Gaussian mass pair moments: E[max/min] = μ ± σ/√π, Var = σ²(1 - 1/π).
+    μ, σ = 1.4, 0.1
+    gauss_pop = COBA(OrderedGaussianMassPair, (mass_mean = μ, mass_sigma = σ))
+    gdraws = QuasiMonteCarlo.sample(
+        n,
+        gauss_pop,
+        QuasiMonteCarlo.SobolSample(;
+            R = QuasiMonteCarlo.OwenScramble(; base = 2, rng = MersenneTwister(99))
+        )
+    )
+    @test all(gdraws.source_frame_mass_1 .>= gdraws.source_frame_mass_2)
+    @test all(isfinite, logpdf(gauss_pop, gdraws))
+    @test mean(gdraws.source_frame_mass_1) ≈ μ + σ / sqrt(π) atol = 3.0e-3
+    @test mean(gdraws.source_frame_mass_2) ≈ μ - σ / sqrt(π) atol = 3.0e-3
+    @test var(gdraws.source_frame_mass_1) ≈ σ^2 * (1 - 1 / π) atol = 3.0e-3
+    @test var(gdraws.source_frame_mass_2) ≈ σ^2 * (1 - 1 / π) atol = 3.0e-3
+
+    # Boundary clamping keeps Gaussian Rosenblatt transform finite even at u = 0 or 1.
+    m1_edge, m2_edge = GWBackground._transform_mass_pair(
+        OrderedGaussianMassPair(; mass_mean = μ, mass_sigma = σ),
+        [0.0, 1.0],
+        [0.0, 1.0]
+    )
+    @test all(isfinite, m1_edge) && all(isfinite, m2_edge)
+    @test all(m1_edge .>= m2_edge)
+
+    # RandomSample works for arbitrary positive n, including non-powers of two.
+    rdraws = QuasiMonteCarlo.sample(
+        10, uniform_pop, QuasiMonteCarlo.RandomSample(MersenneTwister(11))
+    )
+    @test keys(rdraws) == COBA_SITES
+    @test length(rdraws.source_frame_mass_1) == 10
+    @test all(rdraws.source_frame_mass_1 .>= rdraws.source_frame_mass_2)
+    @test all(isfinite, logpdf(uniform_pop, rdraws))
+
+    # Subset of sites returns canonical COBA_SITES order and preserves leading Sobol dims.
+    full_unscrambled = QuasiMonteCarlo.sample(16, uniform_pop, QuasiMonteCarlo.SobolSample())
+    subset_sites = (:spin_2z, :source_frame_mass_2, :spin_1z, :source_frame_mass_1)
+    sub = QuasiMonteCarlo.sample(
+        16, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = subset_sites
+    )
+    @test keys(sub) == (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z)
+    @test sub.source_frame_mass_1 == full_unscrambled.source_frame_mass_1
+    @test sub.source_frame_mass_2 == full_unscrambled.source_frame_mass_2
+    @test sub.spin_1z == full_unscrambled.spin_1z
+    @test sub.spin_2z == full_unscrambled.spin_2z
+
+    # Single 1D site works without requesting masses.
+    one_site = QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:spin_1z,)
+    )
+    @test keys(one_site) == (:spin_1z,)
+    @test length(one_site.spin_1z) == 8
+
+    # Sample count and site validation invariants.
+    @test_throws ArgumentError QuasiMonteCarlo.sample(0, uniform_pop, QuasiMonteCarlo.SobolSample())
+    @test_throws ArgumentError QuasiMonteCarlo.sample(-4, uniform_pop, QuasiMonteCarlo.SobolSample())
+    @test_throws ArgumentError QuasiMonteCarlo.sample(3, uniform_pop, QuasiMonteCarlo.SobolSample())
+    @test_throws ArgumentError QuasiMonteCarlo.sample(10, uniform_pop, QuasiMonteCarlo.SobolSample())
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        0, uniform_pop, QuasiMonteCarlo.RandomSample(MersenneTwister(1))
+    )
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = ()
+    )
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:source_frame_mass_1,)
+    )
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:source_frame_mass_2,)
+    )
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:unknown_site,)
+    )
+    @test_throws ArgumentError QuasiMonteCarlo.sample(
+        8, uniform_pop, QuasiMonteCarlo.SobolSample(); sites = (:spin_1z, :spin_1z)
+    )
 end

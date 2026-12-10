@@ -84,6 +84,98 @@ function Random.rand(pop::COBA, n::Integer)
     return rand(Random.default_rng(), pop, n)
 end
 
+_validate_sample_count(n::Integer, ::QuasiMonteCarlo.SamplingAlgorithm) =
+    n > 0 || throw(ArgumentError("n must be positive, got $n"))
+
+function _validate_sample_count(n::Integer, ::QuasiMonteCarlo.SobolSample)
+    (n > 0 && ispow2(n)) || throw(
+        ArgumentError("n must be a positive power of two for SobolSample, got $n")
+    )
+    return nothing
+end
+
+function _coba_sampling_sites(sites::Tuple)
+    isempty(sites) && throw(ArgumentError("sites must name at least one COBA site"))
+    allunique(sites) || throw(ArgumentError("sites must not contain duplicate names"))
+    unknown = filter(site -> !(site in COBA_SITES), collect(sites))
+    isempty(unknown) || throw(
+        ArgumentError("unknown COBA sites: $(join(unknown, ", "))")
+    )
+    has_m1 = :source_frame_mass_1 in sites
+    has_m2 = :source_frame_mass_2 in sites
+    has_m1 == has_m2 || throw(
+        ArgumentError(
+            "source_frame_mass_1 and source_frame_mass_2 form a joint mass pair and must be requested together"
+        )
+    )
+    return Tuple(site for site in COBA_SITES if site in sites)
+end
+
+function _transform_mass_pair(
+        law::OrderedUniformSourceMassPair,
+        u1::AbstractVector{<:Real},
+        u2::AbstractVector{<:Real}
+    )
+    width = law.high - law.low
+    m1 = @. law.low + width * sqrt(u1)
+    m2 = @. law.low + (m1 - law.low) * u2
+    return m1, m2
+end
+
+function _transform_mass_pair(
+        law::OrderedGaussianMassPair,
+        u1::AbstractVector{<:Real},
+        u2::AbstractVector{<:Real}
+    )
+    component = Normal(law.mass_mean, law.mass_sigma)
+    lo = eps(Float64)
+    hi = 1.0 - eps(Float64)
+    # Clamp strictly inside (0, 1) so 32-bit scrambled nets hitting 0.0 stay finite.
+    s1 = @. sqrt(clamp(u1, lo, hi))
+    s2 = @. clamp(u2, lo, hi) * s1
+    return quantile.(Ref(component), s1), quantile.(Ref(component), s2)
+end
+
+"""
+    QuasiMonteCarlo.sample(n, pop::COBA, alg::QuasiMonteCarlo.SamplingAlgorithm;
+        sites = COBA_SITES) -> NamedTuple
+
+Draw `n` samples from `pop` using a `QuasiMonteCarlo.SamplingAlgorithm`, such as
+`SobolSample(; R = OwenScramble(; base = 2, rng))` for Owen-scrambled Sobol or
+`RandomSample(rng)` for i.i.d. pseudo-random draws.
+
+Unit-hypercube points are mapped onto `pop` via the Rosenblatt transform (marginal and
+conditional inverse CDFs) in canonical `COBA_SITES` order, so masses always occupy the
+leading two coordinates when requested. Pass a subset of `sites` to omit unused
+coordinates (for example, omitting `:inclination` for a face-on catalog). For
+`SobolSample`, `n` must be a positive power of two.
+"""
+function QuasiMonteCarlo.sample(
+        n::Integer,
+        pop::COBA,
+        alg::QuasiMonteCarlo.SamplingAlgorithm;
+        sites::Tuple = COBA_SITES
+    )
+    _validate_sample_count(n, alg)
+    ordered_sites = _coba_sampling_sites(sites)
+    u = QuasiMonteCarlo.sample(n, length(ordered_sites), alg)
+    cols = Vector{Vector{Float64}}()
+    sizehint!(cols, length(ordered_sites))
+    row = 1
+    if :source_frame_mass_1 in ordered_sites
+        m1, m2 = _transform_mass_pair(pop.mass, @view(u[row, :]), @view(u[row + 1, :]))
+        push!(cols, m1, m2)
+        row += 2
+    end
+    for (site, law) in _coba_marginals(pop)
+        if site in ordered_sites
+            push!(cols, quantile.(Ref(law), @view(u[row, :])))
+            row += 1
+        end
+    end
+    return NamedTuple{ordered_sites}(Tuple(cols))
+end
+
 const _COBA_MASS_SITES = (:source_frame_mass_1, :source_frame_mass_2)
 
 """
