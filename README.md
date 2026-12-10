@@ -53,7 +53,7 @@ Population distributions come from `packages/GWDistributions` in
 3. Score detector pairs with `DiagonalGaussianLikelihood` or `DenseGaussianLikelihood` (`AbstractGaussianLikelihood`). `InspiralBackground` also implements `spectral_density(model, Λ)` and plugs into the same likelihoods.
 4. The prior `@model` declares every hyperparameter and returns them as a `NamedTuple`. Fixing one is conditioning, `model | (; R₀ = fiducials.R₀)`.
 5. `GWBackgroundInference.gwbackground_turing_model(likelihood, prior)` scores `log_likelihood` in a single forward pass for `CatalogModel` (recording `total_merger_rate` and `importance_relative_ess`).
-6. Sample with Turing NUTS and save chains to netCDF via `GWBackgroundInference.rename_posterior_for_netcdf(chain)` + `InferenceObjects.convert_to_inference_data` + `InferenceObjects.to_netcdf`.
+6. Sample with Turing NUTS and save chains to netCDF via `InferenceObjects.convert_to_inference_data(chain)` + `InferenceObjects.to_netcdf`.
 
 New waveform catalogs will use `FrequencyDomainWaveforms` from [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). [scripts/generate_waveforms.py](./scripts/generate_waveforms.py) is a legacy Python accumulator and is not the catalog path.
 

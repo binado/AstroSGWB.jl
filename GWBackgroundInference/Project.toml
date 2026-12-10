@@ -7,24 +7,13 @@ GWBackground = "6a24b920-6d62-45b7-87dc-84df6f794d62"
 Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 Turing = "fce5fe82-541a-59a6-adf8-730c64b5f9a0"
 
-# `FlexiChains` is a sampling/write-path dependency, not an inference one: only the
-# netCDF-write helpers touch it, so they live in an extension and the package stays
-# loadable without it. `InferenceObjects` stays a scripts/notebooks dep for convert/to_netcdf.
-[weakdeps]
-FlexiChains = "4a37a8b9-6e57-4b92-8664-298d46e639f7"
-
-[extensions]
-GWBackgroundInferenceFlexiChainsExt = "FlexiChains"
-
 [extras]
-FlexiChains = "4a37a8b9-6e57-4b92-8664-298d46e639f7"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test", "FlexiChains"]
+test = ["Test"]
 
 [compat]
 Distributions = "0.25.123"
-FlexiChains = "0.6"
 Turing = "0.45"
 julia = "1.13"

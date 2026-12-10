@@ -275,10 +275,8 @@ md"""
 # ╔═╡ 9d3e2f1a-4b5c-4d6e-7f8a-9b0c1d2e3f4a
 begin
     if chain !== nothing
-        write_chain = chain
         @info "writing chain to netCDF" path = output_nc
-        # Unicode hyperparameter names become ASCII at the file boundary only.
-        idata = InferenceObjects.convert_to_inference_data(rename_posterior_for_netcdf(write_chain))
+        idata = InferenceObjects.convert_to_inference_data(chain)
         InferenceObjects.to_netcdf(idata, output_nc)
         @info "done"
     else
@@ -338,8 +336,7 @@ begin
         mean_cross_power,
         spectral_density,
         Ωgw
-    using GWBackgroundInference: gwbackground_turing_model,
-        rename_posterior_for_netcdf
+    using GWBackgroundInference: gwbackground_turing_model
     using Distributions: Uniform
     using InferenceObjects: InferenceObjects
     # `to_netcdf` lives in InferenceObjects' NCDatasets extension, which only
