@@ -16,7 +16,8 @@ using GWBackground:
     pair_cross_power_std,
     pairwise_overlap_reduction_function,
     select_network,
-    simulate_background
+    simulate_background,
+    stokes_overlap_reduction_functions
 using NPZ
 using Test
 
@@ -207,4 +208,39 @@ end
     other = generalized_overlap_reduction_function(detectors, frequencies, sky_shifted)
     @test first == second
     @test first != other
+end
+
+@testset "generalized Stokes overlaps match astrogwb" begin
+    network = Network([:V1, :H1, :L1])
+    frequencies = [0.0, 30.0, 60.0]
+    sky = SkySample([0.2, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], [0.1, 0.2, 0.3, 0.4])
+    overlaps = stokes_overlap_reduction_functions(network, frequencies, sky)
+    # Four times the weighted products from Python's stokes_cross_power with
+    # unit I, Q, U and V at ψ = 0, in pair order H1–L1, H1–V1, L1–V1.
+    reference = (;
+        II = [0.00540930095676, 0.035489106932881, 0.109753784382115],
+        QQ = [0.035592205379943, 0.026833530408754, 0.023474054531568],
+        UU = [-0.01932359080298, 0.016200306305298, 0.098486936069121],
+        VV = [-0.003517240723199, 0.008603966060387, 0.005202052361395],
+    )
+    @test keys(overlaps) == keys(reference)
+    for (overlap, expected) in zip(overlaps, reference)
+        @test size(overlap) == (3, 3, 3, 3)
+        @test overlap == permutedims(overlap, (3, 4, 1, 2))
+        @test [overlap[1, 2, 2, 3], overlap[2, 3, 3, 2], overlap[1, 3, 1, 3]] ≈
+            expected atol = 1.0e-10 rtol = 0
+    end
+    @test iszero(overlaps.VV[:, 1, :, :])
+    @test overlaps.II == generalized_overlap_reduction_function(network, frequencies, sky)
+
+    repetitions = 65
+    repeated_sky = SkySample(
+        repeat(sky.right_ascension, repetitions),
+        repeat(sky.declination, repetitions),
+        repeat(sky.weight, repetitions) ./ repetitions
+    )
+    repeated_overlaps = stokes_overlap_reduction_functions(network, frequencies, repeated_sky)
+    for (overlap, repeated) in zip(overlaps, repeated_overlaps)
+        @test overlap ≈ repeated rtol = 1.0e-13
+    end
 end

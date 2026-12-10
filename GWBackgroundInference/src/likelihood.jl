@@ -89,39 +89,32 @@ end
 """
     DenseGaussianLikelihood(model, network, frequencies, observed, sky; observation_time)
 
-The diagonal likelihood plus the intensity second moment contracted with the
-generalized overlap of `sky`. Only a [`CatalogModel`](@ref) has an intensity second moment.
+Gaussian pair cross powers with detector and finite-catalog noise. The catalog's
+intensity second moment multiplies the connected overlap
+`Γᴵᴵ + (Γᵠᵠ + Γᵁᵁ)/71 + (69/71)Γⱽⱽ` of isotropically oriented quadrupoles.
+`observation_time` is in years. See [`covariance_components`](@ref) for the decomposition.
 """
 struct DenseGaussianLikelihood{M <: CatalogModel} <: AbstractGaussianLikelihood
     model::M
     layout::_PairLayout
-    generalized_overlap::Array{Float64, 4}
+    overlaps::@NamedTuple{
+        connected::Array{Float64, 4}, intensity::Array{Float64, 4},
+        linear::Array{Float64, 4}, circular::Array{Float64, 4},
+    }
     function DenseGaussianLikelihood(
-            model::M, layout::_PairLayout, generalized_overlap::Array{Float64, 4}
+            model::M, network::Network, frequencies, observed, sky::SkySample;
+            observation_time::Real
         ) where {M <: CatalogModel}
-        npair, nfreq = size(layout.observed)
-        size(generalized_overlap) == (npair, nfreq, npair, nfreq) ||
-            throw(
-            DimensionMismatch(
-                "generalized_overlap has size $(size(generalized_overlap)); expected " *
-                    "$((npair, nfreq, npair, nfreq)) to match the observed pair spectra"
-            )
-        )
-        return new{M}(model, layout, generalized_overlap)
+        layout = _pair_layout(network, frequencies, observed, observation_time)
+        stokes = stokes_overlap_reduction_functions(network, layout.frequencies, sky)
+        # Reuse the four sky integrals for the three physical terms and their sum.
+        # The sum is independent of the population and is all the score needs.
+        intensity, linear, connected, circular = stokes.II, stokes.QQ, stokes.UU, stokes.VV
+        @. linear = (linear + connected) / 71
+        @. circular *= 69 / 71
+        @. connected = intensity + linear + circular
+        return new{M}(model, layout, (; connected, intensity, linear, circular))
     end
-end
-
-function DenseGaussianLikelihood(
-        model::CatalogModel,
-        network::Network,
-        frequencies,
-        observed,
-        sky::SkySample;
-        observation_time::Real
-    )
-    layout = _pair_layout(network, frequencies, observed, observation_time)
-    overlap = generalized_overlap_reduction_function(network, frequencies, sky)
-    return DenseGaussianLikelihood(model, layout, overlap)
 end
 
 _model(likelihood::Union{DiagonalGaussianLikelihood, DenseGaussianLikelihood}) =
@@ -159,41 +152,73 @@ function covariance(likelihood::DiagonalGaussianLikelihood, ::NamedTuple)
     return Diagonal(_flatten(likelihood.layout.variance))
 end
 
-function _dense_covariance_from_moment(
-        likelihood::DenseGaussianLikelihood,
-        moment::AbstractMatrix{<:Real}
+function _catalog_covariance(
+        likelihood::DenseGaussianLikelihood, moment::AbstractMatrix{<:Real}, overlap
     )
     layout = likelihood.layout
-    variance = layout.variance
-    duration = year_to_second(layout.observation_time)
-    scale = NORMALIZED_ORF_SCALE^2 / duration
-    npair, nfreq = size(variance)
-    T = promote_type(eltype(variance), eltype(moment))
-    cov = zeros(T, npair * nfreq, npair * nfreq)
-    @inbounds for pair in 1:npair, bin in 1:nfreq
-
+    scale = NORMALIZED_ORF_SCALE^2 / year_to_second(layout.observation_time)
+    npair, nfreq = size(layout.observed)
+    size(moment) == (nfreq, nfreq) ||
+        throw(DimensionMismatch("intensity second moment must match the frequency grid"))
+    T = promote_type(Float64, eltype(moment))
+    cov = Matrix{T}(undef, npair * nfreq, npair * nfreq)
+    @inbounds for other in 1:npair, other_bin in 1:nfreq, pair in 1:npair, bin in 1:nfreq
+        column = (other - 1) * nfreq + other_bin
         row = (pair - 1) * nfreq + bin
-        cov[row, row] = variance[pair, bin]
-        for other in 1:npair, other_bin in 1:nfreq
-
-            column = (other - 1) * nfreq + other_bin
-            cov[row, column] += scale *
-                likelihood.generalized_overlap[
-                pair, bin, other, other_bin,
-            ] *
-                moment[bin, other_bin]
-        end
+        cov[row, column] = scale * overlap[pair, bin, other, other_bin] * moment[bin, other_bin]
     end
-    return 0.5 .* (cov .+ transpose(cov))
+    return cov
+end
+
+function _dense_covariance_from_moment(likelihood::DenseGaussianLikelihood, moment)
+    cov = _catalog_covariance(likelihood, moment, likelihood.overlaps.connected)
+    variance = likelihood.layout.variance
+    nfreq = size(variance, 2)
+    for pair in axes(variance, 1), bin in axes(variance, 2)
+        row = (pair - 1) * nfreq + bin
+        cov[row, row] += variance[pair, bin]
+    end
+    return cov
 end
 
 function covariance(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
     return _dense_covariance_from_moment(likelihood, intensity_second_moment(likelihood.model, Λ))
 end
 
-function _log_density(mean::AbstractVector, observed::AbstractVector, cov::AbstractMatrix)
+"""
+    covariance_components(likelihood::DenseGaussianLikelihood, Λ)
+    covariance_components(likelihood::DenseGaussianLikelihood, pass::ForwardPass)
+
+Covariance matrices in pair-major, frequency-minor order. The five terms
+`(; detector, count, intensity, linear, circular)` sum to [`covariance`](@ref).
+The count term is `μ μᵀ / (ℛ T)` for the mean pair signal `μ` and expected event
+count `ℛ T`. The intensity term is the Stokes-I covariance after subtracting count.
+"""
+function covariance_components(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
+    return covariance_components(likelihood, forward(likelihood, Λ))
+end
+
+function covariance_components(
+        likelihood::DenseGaussianLikelihood, pass::ForwardPass{<:Any, <:AbstractMatrix}
+    )
+    layout = likelihood.layout
+    overlaps = likelihood.overlaps
+    mean = _flatten(_mean_cross_power(layout, pass.spectral_density))
+    expected_count = pass.derived.total_merger_rate * year_to_second(layout.observation_time)
+    count = mean * transpose(mean)
+    iszero(expected_count) || (count ./= expected_count)
+    term(overlap) = _catalog_covariance(likelihood, pass.intensity_second_moment, overlap)
+    intensity = term(overlaps.intensity)
+    intensity .-= count
+    return (;
+        detector = Diagonal(_flatten(layout.variance)), count, intensity,
+        linear = term(overlaps.linear), circular = term(overlaps.circular),
+    )
+end
+
+function _log_density!(mean::AbstractVector, observed::AbstractVector, cov::AbstractMatrix)
     residual = observed .- mean
-    factor = cholesky(Symmetric(cov); check = false)
+    factor = cholesky!(Symmetric(cov); check = false)
     # A covariance that is not positive definite is a point the sampler should reject,
     # not an exception that aborts the chain.
     issuccess(factor) || return oftype(float(sum(residual)), -Inf)
@@ -235,7 +260,7 @@ function _dense_log_likelihood(
     mean = _flatten(_mean_cross_power(likelihood.layout, spectral_density))
     observed = _flatten(likelihood.layout.observed)
     cov = _dense_covariance_from_moment(likelihood, moment)
-    return _log_density(mean, observed, cov)
+    return _log_density!(mean, observed, cov)
 end
 
 """
@@ -250,11 +275,7 @@ function log_likelihood(likelihood::DiagonalGaussianLikelihood, Λ::NamedTuple)
 end
 
 function log_likelihood(likelihood::DenseGaussianLikelihood, Λ::NamedTuple)
-    return _dense_log_likelihood(
-        likelihood,
-        spectral_density(likelihood.model, Λ),
-        intensity_second_moment(likelihood.model, Λ)
-    )
+    return log_likelihood(likelihood, forward(likelihood, Λ))
 end
 
 function log_likelihood(likelihood::DiagonalGaussianLikelihood, pass::ForwardPass)

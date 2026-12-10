@@ -1,5 +1,6 @@
-using FrequencyDomainWaveforms: IMRPhenomD, IMRPhenomXAS, TaylorF2
-using GWBackground: polarization_power, supports_tidal_parameters, waveform_parameters
+using FrequencyDomainWaveforms: IMRPhenomD, IMRPhenomXAS, IMRPhenomXAS_NRTidalv3, TaylorF2, hphc_fd
+using GWBackground:
+    FlatLCDM, ReferenceCatalog, polarization_power, supports_tidal_parameters, waveform_parameters
 using Test
 
 const _FREQUENCIES = range(20.0; step = 4.0, length = 16)
@@ -46,4 +47,60 @@ end
     face = polarization_power(_FREQUENCIES, (bare,), generator)
     edge = polarization_power(_FREQUENCIES, ((; bare..., theta_jn = π / 2),), generator)
     @test sum(face) > sum(edge)
+end
+
+@testset "canonical binary parameters reach the tidal generator" begin
+    generator = IMRPhenomXAS_NRTidalv3()
+    frequencies = range(20.0; step = 20.0, length = 40)
+    source = (;
+        source_frame_mass_1 = 1.5, source_frame_mass_2 = 1.2, redshift = 0.3,
+        luminosity_distance = 100.0, inclination = 0.7, coa_phase = 0.4,
+        spin_1z = -0.08, spin_2z = 0.05, lambda_1 = 250.0, lambda_2 = 650.0,
+    )
+    expected = (;
+        mass_1 = 1.3 * 1.5, mass_2 = 1.3 * 1.2,
+        luminosity_distance = 100.0, theta_jn = 0.7, phase = 0.4,
+        a_1 = 0.08, tilt_1 = Float64(π), a_2 = 0.05, tilt_2 = 0.0,
+        lambda_1 = 250.0, lambda_2 = 650.0,
+    )
+    @test supports_tidal_parameters(generator)
+    @test waveform_parameters(source, generator) == expected
+    detector_frame = (;
+        detector_frame_mass_1 = expected.mass_1, detector_frame_mass_2 = expected.mass_2,
+        source.luminosity_distance, source.inclination, source.coa_phase,
+        source.spin_1z, source.spin_2z, source.lambda_1, source.lambda_2,
+    )
+    @test waveform_parameters(detector_frame, generator) == expected
+    tidal = hphc_fd(frequencies, waveform_parameters(source, generator), generator)
+    untidal = hphc_fd(
+        frequencies,
+        waveform_parameters(merge(source, (; lambda_1 = 0.0, lambda_2 = 0.0)), generator),
+        generator
+    )
+    @test all(isfinite, tidal)
+    @test tidal ≉ untidal
+    @test polarization_power(frequencies, (source,), generator) ≈ sum(abs2, tidal; dims = 2)
+end
+
+@testset "face-on reference catalog keeps source-frame draws" begin
+    generator = IMRPhenomXAS_NRTidalv3()
+    reference_redshift = 0.2
+    samples = (;
+        source_frame_mass_1 = [1.5], source_frame_mass_2 = [1.2],
+        spin_1z = [-0.08], spin_2z = [0.05], lambda_1 = [250.0], lambda_2 = [650.0],
+        inclination = [1.0], redshift = [0.8],
+    )
+    proposal_log_prob = [-1.0]
+    catalog = ReferenceCatalog(
+        _FREQUENCIES, generator, samples;
+        proposal_log_prob, reference_redshift, cosmology = FlatLCDM(67.66, 0.3)
+    )
+    source = (;
+        mass_1 = 1.2 * 1.5, mass_2 = 1.2 * 1.2, luminosity_distance = catalog.reference_distance,
+        theta_jn = 0.0, a_1 = 0.08, tilt_1 = Float64(π), a_2 = 0.05, tilt_2 = 0.0,
+        lambda_1 = 250.0, lambda_2 = 650.0,
+    )
+    @test catalog.intensity ≈ polarization_power(_FREQUENCIES, (source,), generator)
+    @test catalog.intrinsic == samples
+    @test catalog.proposal_log_prob == proposal_log_prob
 end

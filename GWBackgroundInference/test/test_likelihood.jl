@@ -3,13 +3,17 @@ using GWBackground:
     CatalogModel,
     FlatLCDM,
     InspiralBackground,
+    NORMALIZED_ORF_SCALE,
     Network,
     ReferenceCatalog,
     Reweighting,
     SkySample,
     cross_correlation_estimator,
     luminosity_distance,
-    spectral_density
+    spectral_density,
+    stokes_overlap_reduction_functions,
+    year_to_second
+using Distributions: MvNormal, logpdf
 using GWBackgroundInference:
     AbstractGaussianLikelihood,
     DenseGaussianLikelihood,
@@ -18,10 +22,11 @@ using GWBackgroundInference:
     amplitude_variance,
     amplitude_weights,
     covariance,
+    covariance_components,
     forward,
     log_likelihood,
     mean_cross_power
-using LinearAlgebra: Diagonal, diag, dot
+using LinearAlgebra: Diagonal, Symmetric, diag, dot
 using Test
 
 function _likelihood_model()
@@ -55,6 +60,42 @@ function _sky(shift)
         [0.3, -0.4, 0.8, -0.2],
         fill(0.25, 4)
     )
+end
+
+@testset "dense covariance includes count, intensity and polarization" begin
+    model = _likelihood_model()
+    frequencies = [30.0, 60.0]
+    observed = zeros(3, 2)
+    observation_time = 0.4
+    sky = _sky(0.0)
+    diagonal = DiagonalGaussianLikelihood(model, _DETECTORS, frequencies, observed; observation_time)
+    dense = DenseGaussianLikelihood(model, _DETECTORS, frequencies, observed, sky; observation_time)
+    pass = forward(dense, _Λ)
+    components = covariance_components(dense, pass)
+    @test keys(components) == (:detector, :count, :intensity, :linear, :circular)
+    @test components == covariance_components(dense, _Λ)
+    @test components.detector == covariance(diagonal, _Λ)
+    @test sum(components) ≈ covariance(dense, _Λ) rtol = 1.0e-13
+
+    seconds = year_to_second(observation_time)
+    mean = vec(permutedims(mean_cross_power(dense, _Λ)))
+    expected_count = pass.derived.total_merger_rate * seconds
+    @test components.count ≈ mean * transpose(mean) / expected_count rtol = 1.0e-13
+
+    overlaps = stokes_overlap_reduction_functions(_DETECTORS, frequencies, sky)
+    indices = [(pair, bin) for pair in 1:3 for bin in 1:2]
+    term(overlap) = [
+        NORMALIZED_ORF_SCALE^2 / seconds * overlap[pair, bin, other, other_bin] *
+            pass.intensity_second_moment[bin, other_bin] for
+            (pair, bin) in indices, (other, other_bin) in indices
+    ]
+    @test components.count + components.intensity ≈ term(overlaps.II) rtol = 1.0e-13
+    @test components.linear ≈ term((overlaps.QQ + overlaps.UU) / 71) rtol = 1.0e-13
+    @test components.circular ≈ term((69 / 71) * overlaps.VV) rtol = 1.0e-13
+
+    no_mergers = covariance_components(dense, merge(_Λ, (; R₀ = 0.0)))
+    @test sum(no_mergers) == no_mergers.detector
+    @test all(iszero, (no_mergers.count, no_mergers.intensity, no_mergers.linear, no_mergers.circular))
 end
 
 @testset "three-detector Gaussian likelihoods" begin
@@ -133,6 +174,27 @@ end
     @test_throws ArgumentError DiagonalGaussianLikelihood(
         model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
     )
+end
+
+@testset "dense log likelihood is the Gaussian density of its mean and covariance" begin
+    model = _likelihood_model()
+    # Detector and shot noise both scale as 1/T, so only the rate can make shot noise dominate.
+    Λ = merge(_Λ, (; R₀ = 3.0e6))
+    frequencies = [30.0, 60.0]
+    diagonal = DiagonalGaussianLikelihood(
+        model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0
+    )
+    observed = 1.3 .* mean_cross_power(diagonal, Λ)
+    dense = DenseGaussianLikelihood(
+        model, _DETECTORS, frequencies, observed, _sky(0.0); observation_time = 1.0
+    )
+    flatten(x) = vec(permutedims(x))
+    reference(C) = logpdf(
+        MvNormal(flatten(mean_cross_power(dense, Λ)), Symmetric(Matrix(C))), flatten(observed)
+    )
+    full = reference(covariance(dense, Λ))
+    @test !isapprox(full, reference(covariance_components(dense, Λ).detector); rtol = 1.0e-3)
+    @test log_likelihood(dense, Λ) ≈ full rtol = 1.0e-10
 end
 
 function _reweighted_model()
