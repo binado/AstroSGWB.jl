@@ -1,3 +1,9 @@
+"""
+    frequency_bin_width(frequencies)
+
+Return the spacing in Hz of a uniform frequency grid. The grid must have at least
+two bins. For a nonuniform grid, use [`bin_widths`](@ref).
+"""
 function frequency_bin_width(frequencies::AbstractVector{<:Real})
     f = Float64.(collect(frequencies))
     length(f) >= 2 || throw(ArgumentError("at least two frequency bins are required"))

@@ -45,6 +45,30 @@ Population distributions come from `packages/GWDistributions` in
 [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) package (`FlatLCDM`,
 `E(c, z)`, `luminosity_distance(c, z)`).
 
+## Documentation
+
+From the repository root, build the documentation with Julia 1.13:
+
+```bash
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs docs/make.jl
+```
+
+The build checks the examples and writes the local site to
+`docs/build/1/index.html`. To view it with a local HTTP server, serve
+`docs/build/1` as the document root.
+
+The Documentation workflow builds the site on pull requests. Pushes to `main`
+and `v*` version tags trigger publishing. You can also run the workflow manually
+from `main`. DocumenterVitepress uses the built-in `GITHUB_TOKEN` to update the
+versioned `gh-pages` branch, and the same workflow publishes the complete tree
+to GitHub Pages.
+
+Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
+If the `github-pages` environment restricts deployments, allow the `main`
+branch and the `v*` tag pattern. The site serves `/dev/` and adds `/stable/`
+and version aliases when releases are published.
+
 ## MCMC inference
 
 ### Data and model assembly
