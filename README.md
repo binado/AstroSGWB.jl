@@ -45,6 +45,26 @@ Population distributions come from `packages/GWDistributions` in
 [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) package (`FlatLCDM`,
 `E(c, z)`, `luminosity_distance(c, z)`).
 
+## Documentation
+
+From the repository root, build the documentation with Julia 1.13:
+
+```bash
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+julia --project=docs docs/make.jl
+```
+
+The build checks the examples and writes the local site to
+`docs/build/1/index.html`. To view it with a local HTTP server, serve
+`docs/build/1` as the document root.
+
+The Documentation workflow builds on pull requests and publishes from `main`
+and release tags when the repository has a
+[Documenter deploy key](https://documenter.juliadocs.org/stable/man/hosting/#Authentication:-SSH-Deploy-Keys)
+configured as `DOCUMENTER_KEY`. After the first deployment creates `gh-pages`,
+select that branch and its root folder as the
+[GitHub Pages publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+
 ## MCMC inference
 
 ### Data and model assembly

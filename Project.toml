@@ -1,5 +1,5 @@
 [workspace]
-projects = ["GWBackground", "GWBackgroundInference", "GWPopulations", "notebooks"]
+projects = ["GWBackground", "GWBackgroundInference", "GWPopulations", "notebooks", "docs"]
 
 [deps]
 AbstractWaveforms = "3fb2fa8e-f79f-4f1b-b19c-601ed048030f"

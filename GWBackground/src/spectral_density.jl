@@ -8,8 +8,8 @@ Dimensionless gravitational-wave energy density per logarithmic frequency,
 where ``S_h(f)`` is the strain spectral density (same units as [`spectral_density`](@ref) on polarization power)
 and ``H_0`` is the Hubble constant in **s⁻¹**.
 
-``H_0`` is passed in **km/s/Mpc** (matching hyperparameter `H0` and [`FlatLCDM`](@ref).`H0`)
-and converted internally via [`BackgroundCosmology.hubble_constant_si`](@ref).
+``H_0`` is passed in **km/s/Mpc** (matching hyperparameter `H0` and `FlatLCDM`.`H0`)
+and converted internally via `BackgroundCosmology.hubble_constant_si`.
 
 `frequency` and `spectral_density` may be scalars or arrays; they broadcast together (e.g. same-length
 vectors for one spectrum per frequency bin).

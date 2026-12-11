@@ -3,9 +3,9 @@
     COBA(M, Λ; maximum_aligned_spin=0.05, maximum_tidal_deformability=2000)
 
 Source-frame intrinsic population: a source-mass pair law `mass`
-([`OrderedUniformSourceMassPair`](@ref) or [`OrderedGaussianMassPair`](@ref)), two
-[`UniformAlignedSpin`](@ref) components, two [`UniformTidal`](@ref) components, and an
-isotropic [`UniformCosine`](@ref) inclination. Redshift is not part of this law.
+(`OrderedUniformSourceMassPair` or `OrderedGaussianMassPair`), two
+`UniformAlignedSpin` components, two `UniformTidal` components, and an
+isotropic `UniformCosine` inclination. Redshift is not part of this law.
 """
 struct COBA{M <: GWDistributions.SourceMassPairDistribution, S, T, I} <: AbstractPopulation
     mass::M

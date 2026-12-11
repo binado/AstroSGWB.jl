@@ -142,7 +142,7 @@ Map a `d × n` matrix `u` of unit-hypercube coordinates in `[0, 1]^d` to a tuple
 sample vectors of length `n` distributed according to `dist` (where `d = length(dist)`).
 
 Built-in methods cover `UnivariateDistribution`, `AbstractMvNormal`, `MvLogNormal`,
-`Product`, [`OrderedUniformSourceMassPair`](@ref), and [`OrderedGaussianMassPair`](@ref).
+`Product`, `OrderedUniformSourceMassPair`, and `OrderedGaussianMassPair`.
 Custom joint component distributions can support `QuasiMonteCarlo.sample` on any
 [`AbstractPopulation`](@ref) by extending this function.
 """
