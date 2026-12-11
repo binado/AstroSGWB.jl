@@ -1,6 +1,13 @@
 # Background HDF5 I/O. The format lives here; the HDF5 implementation is the
 # `GWBackgroundHDF5Ext` package extension, loaded by `using HDF5`.
 
+"""
+    BACKGROUND_FORMAT_VERSION
+
+Version of the background HDF5 layout written by `write(path, ::BackgroundDraw)` and
+the only version accepted by `read(path, BackgroundDraw)`. Stored in each file as the
+root attribute `format_version`.
+"""
 const BACKGROUND_FORMAT_VERSION = 2
 
 # Implemented in ext/GWBackgroundHDF5Ext.jl.
