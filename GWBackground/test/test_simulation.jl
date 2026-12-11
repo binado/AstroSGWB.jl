@@ -7,10 +7,9 @@ using GWBackground:
     pair_cross_power_std,
     project_background,
     psd,
-    read_background,
     second_to_year,
-    simulate_background,
-    write_background
+    simulate_background
+using HDF5: HDF5, attrs, h5open
 using Random: Xoshiro
 using Statistics: mean, std
 using Test
@@ -91,13 +90,36 @@ end
 end
 
 @testset "background HDF5 round trip" begin
+    @test Base.get_extension(GWBackground, :GWBackgroundHDF5Ext) !== nothing
+    @test which(write, (String, BackgroundDraw)).module === GWBackground
+    @test which(read, (String, Type{BackgroundDraw})).module === GWBackground
     draw = BackgroundDraw([10.0, 20.0], [1.0 2.0; 3.0 4.0], [2, 0, 5])
     path = tempname() * ".h5"
-    write_background(path, draw)
-    recovered = read_background(path)
+    @test write(path, draw) == path
+    recovered = read(path, BackgroundDraw)
     @test recovered.frequencies == draw.frequencies
     @test recovered.pair_spectral_density == draw.pair_spectral_density
     @test recovered.segment_counts == draw.segment_counts
+    h5open(path, "r") do file
+        @test attrs(file)["format_version"] == GWBackground.BACKGROUND_FORMAT_VERSION
+    end
+
+    h5open(path, "r+") do file
+        attrs(file)["format_version"] = GWBackground.BACKGROUND_FORMAT_VERSION + 1
+    end
+    @test_throws ArgumentError read(path, BackgroundDraw)
+
+    write(path, draw)
+    h5open(path, "r+") do file
+        HDF5.delete_attribute(file, "format_version")
+    end
+    @test_throws ArgumentError read(path, BackgroundDraw)
+
+    write(path, draw)
+    h5open(path, "r+") do file
+        HDF5.delete_object(file, "segment_counts")
+    end
+    @test_throws ArgumentError read(path, BackgroundDraw)
     rm(path)
 end
 
