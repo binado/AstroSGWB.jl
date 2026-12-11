@@ -1,5 +1,7 @@
 using Test
 using GWBackground
+using BackgroundCosmology: hubble_constant_si
+using GWDistributions: JULIAN_YEAR_SEC, second_to_year
 
 @testset "LAL constants" begin
     @test SPEED_OF_LIGHT == 299792458.0

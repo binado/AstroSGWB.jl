@@ -7,8 +7,8 @@ using GWBackground:
     pair_cross_power_std,
     project_background,
     psd,
-    second_to_year,
     simulate_background
+using GWDistributions: second_to_year
 using HDF5: HDF5, attrs, h5open
 using Random: Xoshiro
 using Statistics: mean, std

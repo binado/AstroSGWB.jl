@@ -35,8 +35,8 @@ using GWBackground:
     intensity_second_moment,
     overlap_reduction_function,
     pair_cross_power_std,
-    spectral_density,
-    year_to_second
+    spectral_density
+using GWDistributions: year_to_second
 
 include("likelihood.jl")
 

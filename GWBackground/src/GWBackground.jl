@@ -21,10 +21,10 @@ using GWDetectors: Detector, detector_tensor, antenna_pattern, time_delay_from_g
 import GWDetectors
 using GWNoise: TabulatedPSD, psd
 using GWDistributions
-import GWDistributions: normalizer, source_frame_distribution, total_merger_rate
+# `total_merger_rate` gains a `CatalogModel` method, so it is re-exported as model API.
+import GWDistributions: total_merger_rate
 using BackgroundCosmology
-# Both packages export `luminosity_distance`. The cosmology function is the one
-# callers of this package have always received.
+# Both packages export `luminosity_distance`; internal code means the cosmology one.
 import BackgroundCosmology: luminosity_distance
 
 include("redshift.jl")
@@ -86,41 +86,8 @@ export Network,
     network_cross_power_std,
     frequency_bin_width
 
-# Cosmology. Names and `(c, z)` argument order are BackgroundCosmology.jl's.
-# `distance_and_volume_grid` still returns all-sky `differential_comoving_volume`.
-export AbstractCosmology,
-    FlatLCDM,
-    FlatWCDM,
-    FlatW0WaCDM,
-    E,
-    w,
-    cosmology,
-    comoving_radial_distance,
-    comoving_volume_element,
-    luminosity_distance,
-    distance_and_volume_grid,
-    hubble_distance,
-    hubble_constant_si,
-    H0,
-    Ωm
-
-# Redshift & population
-export madau_dickinson_source_frame_distribution,
-    MadauDickinsonSourceFrame,
-    source_frame_distribution,
-    DEFAULT_Z_GRID,
-    InterpolatedDistribution,
-    normalizer
-
-# Priors
-export OrderedUniformSourceMassPair,
-    OrderedGaussianMassPair,
-    UniformAlignedSpin,
-    UniformTidal,
-    UniformCosine,
-    AlignedSpinChiSimple,
-    AbstractSourceFrame,
-    RedshiftInterpolatedDistribution
+# Redshift grid
+export DEFAULT_Z_GRID
 
 # Spectral density
 export spectral_density,
@@ -153,14 +120,9 @@ export SPEED_OF_LIGHT,
     frequency_grid,
     bin_widths
 
-# Time conversions
 function __init__()
     _register_io_error_hint()
     return nothing
 end
-
-export JULIAN_YEAR_SEC,
-    year_to_second,
-    second_to_year
 
 end

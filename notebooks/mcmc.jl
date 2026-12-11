@@ -331,10 +331,10 @@ begin
     Pkg.instantiate()
     using GWBackground
     using FrequencyDomainWaveforms: IMRPhenomXAS
+    using BackgroundCosmology: FlatLCDM
     using GWBackground:
         effective_psd,
         CatalogModel,
-        FlatLCDM,
         Network,
         ReferenceCatalog,
         detector_pairs,

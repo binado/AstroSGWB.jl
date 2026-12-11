@@ -1,7 +1,7 @@
 using ForwardDiff
+using BackgroundCosmology: FlatLCDM, luminosity_distance
 using GWBackground:
     CatalogModel,
-    FlatLCDM,
     InspiralBackground,
     NORMALIZED_ORF_SCALE,
     Network,
@@ -9,10 +9,9 @@ using GWBackground:
     Reweighting,
     SkySample,
     cross_correlation_estimator,
-    luminosity_distance,
     spectral_density,
-    stokes_overlap_reduction_functions,
-    year_to_second
+    stokes_overlap_reduction_functions
+using GWDistributions: year_to_second
 using Distributions: MvNormal, logpdf
 using GWBackgroundInference:
     AbstractGaussianLikelihood,

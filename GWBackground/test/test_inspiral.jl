@@ -1,20 +1,17 @@
+using BackgroundCosmology: E, FlatLCDM, FlatWCDM, hubble_constant_si
 using GWBackground:
-    E,
-    FlatLCDM,
-    FlatWCDM,
     GRAVITATIONAL_CONSTANT,
     ISCO_ALPHA,
     InspiralBackground,
-    JULIAN_YEAR_SEC,
     MEGAPARSEC,
     SOLAR_MASS,
     SOLAR_MASS_IN_SECONDS,
     SPEED_OF_LIGHT,
-    hubble_constant_si,
     spectral_density,
     uniform_cumulative_mass_moment,
     uniform_prior_mass_moments
 using FastGaussQuadrature: gausslegendre
+using GWDistributions: JULIAN_YEAR_SEC
 using Test
 
 const _MMIN = 10.0

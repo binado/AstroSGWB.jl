@@ -1,23 +1,18 @@
 using FrequencyDomainWaveforms: TaylorF2
 using ForwardDiff
+using BackgroundCosmology: E, FlatLCDM, FlatWCDM, hubble_distance, luminosity_distance
+using GWDistributions: JULIAN_YEAR_SEC, OrderedUniformSourceMassPair
 using GWBackground:
     GWBackground,
     CatalogModel,
-    FlatLCDM,
-    FlatWCDM,
-    OrderedUniformSourceMassPair,
     Reweighting,
     UniformWeights,
-    JULIAN_YEAR_SEC,
     ReferenceCatalog,
-    E,
     forward,
-    hubble_distance,
     phinney_kernel,
     propagation_distance_ratio,
     importance_relative_ess,
     intensity_second_moment,
-    luminosity_distance,
     relative_ess,
     spectral_density,
     total_merger_rate

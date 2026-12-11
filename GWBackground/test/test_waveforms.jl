@@ -1,6 +1,7 @@
 using FrequencyDomainWaveforms: IMRPhenomD, IMRPhenomXAS, IMRPhenomXAS_NRTidalv3, TaylorF2, hphc_fd
+using BackgroundCosmology: FlatLCDM
 using GWBackground:
-    FlatLCDM, ReferenceCatalog, polarization_power, supports_tidal_parameters, waveform_parameters
+    ReferenceCatalog, polarization_power, supports_tidal_parameters, waveform_parameters
 using Test
 
 const _FREQUENCIES = range(20.0; step = 4.0, length = 16)
