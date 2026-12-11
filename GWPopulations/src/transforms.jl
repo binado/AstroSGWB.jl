@@ -5,7 +5,7 @@ _interior(u::Real) = clamp(u, eps(Float64), 1 - eps(Float64))
     unit_transform(dist, U::AbstractMatrix{<:Real}) -> AbstractMatrix
 
 Map a `length(dist) × n` matrix `U` of unit-hypercube points to `n` samples of `dist`, one per
-column. [`draw`](@ref) uses it for quasi-Monte Carlo sampling.
+column. [`QuasiMonteCarlo.sample`](@ref) uses it for quasi-Monte Carlo sampling.
 
 Built-in methods cover univariate laws, `AbstractMvNormal`, `MvLogNormal`, `Product`,
 `OrderedUniformSourceMassPair`, and `OrderedGaussianMassPair`. Extend it for another joint law.
