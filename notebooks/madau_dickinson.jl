@@ -60,7 +60,7 @@ begin
         spectral_density,
         spectral_snr,
         Ωgw
-    using GWPopulations: COBA, OrderedUniformSourceMassPair, draw_event_pool
+    using GWPopulations: coba, draw_event_pool, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DenseGaussianLikelihood,
         DiagonalGaussianLikelihood,
@@ -220,12 +220,11 @@ The model rescales a face-on reference catalog across Gauss–Legendre redshift 
 begin
     @info "building reference catalog" detectors = join(network.names, ",") num_sources
     _fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
-    _population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
+    _population = coba(OrderedUniformSourceMassPair(; source_mass_range...))
     _draws = QuasiMonteCarlo.sample(
         num_sources,
-        _population,
-        catalog_sampler;
-        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z, :lambda_1, :lambda_2),
+        _population[(:source_frame_mass, :spin_1z, :spin_2z, :lambda_1, :lambda_2)],
+        catalog_sampler,
     )
     _generator = IMRPhenomXAS_NRTidalv3(;
         minimum_frequency = first(catalog_frequencies),
