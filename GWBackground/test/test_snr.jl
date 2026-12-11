@@ -1,4 +1,5 @@
-using GWBackground: spectral_snr, spectral_snr_squared, year_to_second
+using GWBackground: spectral_snr, spectral_snr_squared
+using GWDistributions: year_to_second
 using Test
 
 @testset "spectral_snr / spectral_snr_squared" begin

@@ -1,13 +1,12 @@
 using Distributions: Uniform, logpdf
+using BackgroundCosmology: FlatLCDM, luminosity_distance
 using GWBackground:
     CatalogModel,
-    FlatLCDM,
     InspiralBackground,
     Network,
     ReferenceCatalog,
     SkySample,
     importance_relative_ess,
-    luminosity_distance,
     spectral_density,
     total_merger_rate
 using GWBackgroundInference:

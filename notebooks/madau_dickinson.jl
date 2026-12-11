@@ -46,12 +46,11 @@ begin
 
     using FrequencyDomainWaveforms: IMRPhenomXAS_NRTidalv3
     using GWBackground
+    using BackgroundCosmology: FlatLCDM
     using GWBackground:
         CatalogModel,
-        FlatLCDM,
         Network,
         ReferenceCatalog,
-        second_to_year,
         simulate_background,
         SkySample,
         UniformWeights,
@@ -67,7 +66,7 @@ begin
         DiagonalGaussianLikelihood,
         gwbackground_turing_model,
         mean_cross_power
-    using GWDistributions: RedshiftDistribution, madau_dickinson_rate
+    using GWDistributions: RedshiftDistribution, madau_dickinson_rate, second_to_year
 
     BLAS.set_num_threads(1)
 end

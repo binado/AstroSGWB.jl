@@ -1,5 +1,7 @@
 using Test
-using GWBackground
+using BackgroundCosmology:
+    E, FlatLCDM, FlatW0WaCDM, FlatWCDM, cosmology, distance_and_volume_grid,
+    luminosity_distance, w
 
 @testset "model cosmology constructors" begin
     base = (H0 = 67.0, Ωm = 0.3, γ = 2.7, κ = 5.7, zpeak = 2.0)

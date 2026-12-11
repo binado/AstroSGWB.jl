@@ -10,7 +10,7 @@ The root repository is organized as a monorepo comprised of different small pack
 
 | Path | Role |
 |------|------|
-| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, background simulation (re-exports cosmology helpers; `ForwardDiff` AD hook via package extension) |
+| [`GWBackground/`](GWBackground/) | Core library: redshift and spectral-density evaluation, detector PSDs/ORFs, reference catalogs and the `CatalogModel` spectrum, background simulation (`ForwardDiff` AD hook via package extension) |
 | [`GWBackgroundInference/`](GWBackgroundInference/) | Gaussian pair likelihoods, including polarized shot noise in `DenseGaussianLikelihood`, and Turing model construction |
 | [`GWPopulations/`](GWPopulations/) | Intrinsic populations, event-pool draws, and population catalog I/O |
 | [GWDistributions](https://github.com/binado/GravitationalWaves.jl/tree/main/packages/GWDistributions) | Population distributions from `packages/GWDistributions` in GravitationalWaves.jl, pinned at the commit that closed [GravitationalWaves.jl#73](https://github.com/binado/GravitationalWaves.jl/issues/73). Not a workspace member. |
@@ -43,7 +43,8 @@ julia --project=GWBackgroundInference -e 'using Pkg; Pkg.test()'
 Population distributions come from `packages/GWDistributions` in
 [GravitationalWaves.jl](https://github.com/binado/GravitationalWaves.jl). Cosmology is the separate
 [BackgroundCosmology.jl](https://github.com/binado/BackgroundCosmology.jl) package (`FlatLCDM`,
-`E(c, z)`, `luminosity_distance(c, z)`).
+`E(c, z)`, `luminosity_distance(c, z)`). `GWBackground` does not re-export either package;
+import cosmology and distribution names from them directly.
 
 ## Documentation
 
