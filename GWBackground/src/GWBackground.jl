@@ -14,7 +14,6 @@ module GWBackground
 using DataInterpolations: LinearInterpolation
 using Distributions
 using FastGaussQuadrature: gausslegendre
-using HDF5
 using LinearAlgebra
 using Random
 using FrequencyDomainWaveforms: AbstractWaveformGenerator, approximant, hphc_fd
@@ -41,6 +40,7 @@ include("detector/effective_psd.jl")
 include("detector/observation.jl")
 include("inspiral.jl")
 include("simulation.jl")
+include("io.jl")
 include("snr.jl")
 
 # Catalog I/O
@@ -65,8 +65,6 @@ export ReferenceCatalog,
     BackgroundDraw,
     project_background,
     simulate_background,
-    write_background,
-    read_background,
     BACKGROUND_FORMAT_VERSION
 
 # Detector network. Detector geometry is GWDetectors.Detector and noise curves are
@@ -156,6 +154,11 @@ export SPEED_OF_LIGHT,
     bin_widths
 
 # Time conversions
+function __init__()
+    _register_io_error_hint()
+    return nothing
+end
+
 export JULIAN_YEAR_SEC,
     year_to_second,
     second_to_year

@@ -2,7 +2,6 @@
 # unpolarized +/× split (`S_h = 2/T Σ|h|²`) times the 5/2 ORF normalization
 # (`γ = 5/2 ΣFF`). It multiplies the spectrum; it is not a divisor.
 const _PAIR_RESPONSE_SCALE = 2 * NORMALIZED_ORF_SCALE
-const BACKGROUND_FORMAT_VERSION = 2
 
 """One realized background on a detector network."""
 struct BackgroundDraw
@@ -275,43 +274,4 @@ function simulate_background(
     return simulate_background(
         Random.default_rng(), strain_spectral_density, network, frequencies; kwargs...
     )
-end
-
-"""
-    write_background(path, draw::BackgroundDraw)
-
-HDF5 format version 2 with datasets `frequencies`, `segment_counts`, and
-`pair_spectral_density`.
-"""
-function write_background(path::AbstractString, draw::BackgroundDraw)
-    h5open(path, "w") do file
-        attrs(file)["format_version"] = BACKGROUND_FORMAT_VERSION
-        file["frequencies"] = draw.frequencies
-        file["segment_counts"] = draw.segment_counts
-        file["pair_spectral_density"] = draw.pair_spectral_density
-    end
-    return path
-end
-
-"""Read a format-version-2 background written by [`write_background`](@ref)."""
-function read_background(path::AbstractString)
-    return h5open(path, "r") do file
-        haskey(attrs(file), "format_version") ||
-            throw(ArgumentError("$path is missing the format_version attribute"))
-        version = attrs(file)["format_version"]
-        version == BACKGROUND_FORMAT_VERSION || throw(
-            ArgumentError(
-                "background format_version $(version) is not $(BACKGROUND_FORMAT_VERSION)"
-            )
-        )
-        for key in ("frequencies", "pair_spectral_density", "segment_counts")
-            haskey(file, key) ||
-                throw(ArgumentError("$path is missing dataset $(repr(key))"))
-        end
-        BackgroundDraw(
-            Float64.(read(file, "frequencies")),
-            Float64.(read(file, "pair_spectral_density")),
-            Int.(read(file, "segment_counts"))
-        )
-    end
 end

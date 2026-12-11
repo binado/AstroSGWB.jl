@@ -14,14 +14,14 @@ Julia workspace for astrophysical stochastic gravitational-wave background (SGWB
 
 - `just fmt` / `just fmt-check`: format or check Julia sources with Runic (no config file).
 - `just test`: run every package's suite through `Pkg.test()`.
-- Narrow check: `julia --project=<Package> <Package>/test/test_<area>.jl`.
+- Narrow check: `julia --project=<Package>/test <Package>/test/test_<area>.jl`.
 - `just pluto`: launch Pluto for the notebooks.
 
 ## Conventions
 
 - Julia 1.13. Run `just fmt` before committing.
 - Keep Unicode scientific identifiers (`Ωm`, `γ`, `Λ`, `R₀`, ...).
-- Tests use `Test`, live beside each package as `test/test_<area>.jl`, and must be listed in that package's `test/runtests.jl`.
+- Tests use `Test`, live beside each package as `test/test_<area>.jl`, and must be listed in that package's `test/runtests.jl`. Test-only dependencies go in `<Package>/test/Project.toml`, a workspace member.
 - Run `just test` before opening a pull request.
 - Commits and PR titles use Conventional Commits (`feat:`, `fix:`, `refactor!:` for breaking changes), imperative and scoped to one logical change.
 - PRs: short summary, testing performed, links to issues; note behavior changes, fixture updates and performance-sensitive changes.
