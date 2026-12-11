@@ -122,10 +122,8 @@ begin
     frequencies = range(20.0; step = 4.0, length = 16)
     fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
     population = coba(OrderedUniformSourceMassPair(; source_mass_range...))
-    draws = draw(
-        catalog_sampler,
-        subpopulation(population, (:source_frame_mass, :spin_1z, :spin_2z)),
-        num_sources,
+    draws = QuasiMonteCarlo.sample(
+        num_sources, population[(:source_frame_mass, :spin_1z, :spin_2z)], catalog_sampler
     )
     # `ReferenceCatalog` wants detector-frame masses at `reference_redshift` and bilby
     # aligned spins. COBA tides and inclination are omitted (no tides; face-on catalog).
@@ -339,7 +337,7 @@ begin
         detector_pairs,
         spectral_density,
         Ωgw
-    using GWPopulations: coba, draw, subpopulation, OrderedUniformSourceMassPair
+    using GWPopulations: coba, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DiagonalGaussianLikelihood, gwbackground_turing_model, mean_cross_power
     using Distributions: Uniform

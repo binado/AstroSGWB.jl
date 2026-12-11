@@ -2,8 +2,8 @@
 
 Gravitational-wave source populations, quasi-Monte Carlo / i.i.d. sampling, and catalogue I/O. Entry point: `src/GWPopulations.jl`.
 
-- `Population` (`src/population.jl`) is an alias for `Distributions.ProductNamedTupleDistribution`: a product of independent named laws, built with `population(; name = law, ...)` or `product_distribution(nt)`. There is no population supertype or trait; compose with `combine` and `subpopulation`.
-- Samples are flat columnar `NamedTuple`s: a univariate entry `k` is column `k`, a `d`-dimensional entry `k` is columns `k_1 … k_d` (`colnames`). `draw(rng | alg, pop, n)` samples, and `logdensity(pop, columns)` scores. These are GWPopulations functions, not `Random.rand` / `logpdf` / `QuasiMonteCarlo.sample` methods: extending those for `ProductNamedTupleDistribution` would be type piracy.
+- `Population` (`src/population.jl`) wraps a `Distributions.ProductNamedTupleDistribution` (field `dist`): independent named laws, built with `Population(; name = law, ...)`. Its constructor rejects entries whose column names collide. `pop[name]` is an entry's law, `pop[names]` a subpopulation (kept in `pop`'s order), `merge(a, b)` refuses shared entries.
+- Samples are flat columnar `NamedTuple`s: a univariate entry `k` is column `k`, a `d`-dimensional entry `k` is columns `k_1 … k_d` (`colnames`). `rand([rng], pop, n)` and `QuasiMonteCarlo.sample(n, pop, alg)` draw columns; `logpdf(pop, columns)` scores them. These methods live on the wrapper only: defining them for `ProductNamedTupleDistribution` itself would be type piracy. `rand(pop.dist)` gives Distributions' row samples.
 - QMC maps unit-hypercube blocks through `unit_transform(dist, U)` (`src/transforms.jl`), with `U` of size `length(dist) × n`. Extend it for a new joint law.
 - `coba(mass)` (`src/coba.jl`) builds the source-frame BNS population; `extrinsic(z)` and `draw_event_pool` (`src/event_pool.jl`) add redshift and isotropic orientation.
 - `read_population_file` (`src/io.jl`): CSV and HDF5 catalogue reader.

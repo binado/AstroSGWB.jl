@@ -26,7 +26,7 @@ using Statistics: mean
     )
     @test all(column -> length(column) == n, sources)
 
-    @test all(isfinite, logdensity(combine(pop, extrinsic(dist)), sources))
+    @test all(isfinite, logpdf(merge(pop, extrinsic(dist)), sources))
     @test all(0.35 .<= sources.redshift .<= 10.0)
     probabilities = cdf.(Ref(dist), sources.redshift)
     @test mean(probabilities) ≈ 0.5 atol = 0.02

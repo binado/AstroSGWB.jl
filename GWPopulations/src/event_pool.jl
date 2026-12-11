@@ -22,7 +22,7 @@ Redshift and isotropic orientation of an event: `redshift`, `right_ascension` un
 `[0, 2π)`, `declination` ([`IsotropicDeclination`](@ref)), `polarization_angle` uniform on
 `[0, π)`, and `coa_phase` uniform on `[0, 2π)`. Angles are in radians.
 """
-extrinsic(redshift_distribution::RedshiftDistribution) = population(;
+extrinsic(redshift_distribution::RedshiftDistribution) = Population(;
     redshift = redshift_distribution,
     right_ascension = Uniform(0, 2π),
     declination = IsotropicDeclination(),
@@ -30,10 +30,14 @@ extrinsic(redshift_distribution::RedshiftDistribution) = population(;
     coa_phase = Uniform(0, 2π),
 )
 
+_draw(rng::AbstractRNG, pop::Population, n::Integer) = rand(rng, pop, n)
+_draw(alg::QuasiMonteCarlo.SamplingAlgorithm, pop::Population, n::Integer) =
+    QuasiMonteCarlo.sample(n, pop, alg)
+
 """
     draw_event_pool(sampler, intrinsic::Population, redshift_distribution, n)
 
-Draw `n` events from `combine(intrinsic, extrinsic(redshift_distribution))` and return
+Draw `n` events from `merge(intrinsic, extrinsic(redshift_distribution))` and return
 `(; sources, observer_rate_hz)`. `sampler` is an `AbstractRNG` for i.i.d. draws or a
 `QuasiMonteCarlo.SamplingAlgorithm`. `sources` also holds `luminosity_distance`, the
 gravitational-wave distance in Mpc. The observer-frame rate in events per second is integrated
@@ -48,7 +52,7 @@ function draw_event_pool(
     observer_rate_hz = total_merger_rate(redshift_distribution)
     isfinite(observer_rate_hz) && observer_rate_hz > 0 ||
         throw(ArgumentError("observer-frame merger rate must be finite and positive"))
-    drawn = draw(sampler, combine(intrinsic, extrinsic(redshift_distribution)), n)
+    drawn = _draw(sampler, merge(intrinsic, extrinsic(redshift_distribution)), n)
     luminosity_distance = gw_luminosity_distance.(Ref(redshift_distribution), drawn.redshift)
     return (; sources = (; drawn..., luminosity_distance), observer_rate_hz)
 end

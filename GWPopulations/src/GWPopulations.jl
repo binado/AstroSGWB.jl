@@ -2,8 +2,9 @@
     GWPopulations
 
 Gravitational-wave source populations as products of named laws (`Population`), columnar
-i.i.d. and quasi-Monte Carlo sampling (`draw`), column log densities (`logdensity`), physical
-event pools (`draw_event_pool`), and CSV/HDF5 catalogue I/O (`read_population_file`).
+i.i.d. and quasi-Monte Carlo sampling (`rand`, `QuasiMonteCarlo.sample`), column log densities
+(`logpdf`), physical event pools (`draw_event_pool`), and CSV/HDF5 catalogue I/O
+(`read_population_file`).
 """
 module GWPopulations
 
@@ -20,12 +21,7 @@ include("event_pool.jl")
 include("io.jl")
 
 export Population,
-    population,
-    combine,
-    subpopulation,
     colnames,
-    draw,
-    logdensity,
     unit_transform,
     coba,
     extrinsic,

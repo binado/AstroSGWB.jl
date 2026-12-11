@@ -13,7 +13,7 @@ function coba(
     )
     spin = UniformAlignedSpin(; a_max = Float64(maximum_aligned_spin))
     tide = UniformTidal(; lambda_max = Float64(maximum_tidal_deformability))
-    return population(;
+    return Population(;
         source_frame_mass = mass,
         spin_1z = spin, spin_2z = spin,
         lambda_1 = tide, lambda_2 = tide,
