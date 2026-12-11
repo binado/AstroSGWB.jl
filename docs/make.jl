@@ -28,4 +28,6 @@ makedocs(;
     ),
 )
 
-DocumenterVitepress.deploydocs(; root = @__DIR__, repo = REPO, branch = "gh-pages", devbranch = "main")
+if get(ENV, "GITHUB_ACTIONS", "") == "true" && !isempty(get(ENV, "GITHUB_TOKEN", ""))
+    DocumenterVitepress.deploydocs(; root = @__DIR__, repo = REPO, branch = "gh-pages", devbranch = "main")
+end

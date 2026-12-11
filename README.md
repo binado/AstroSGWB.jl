@@ -58,12 +58,16 @@ The build checks the examples and writes the local site to
 `docs/build/1/index.html`. To view it with a local HTTP server, serve
 `docs/build/1` as the document root.
 
-The Documentation workflow builds on pull requests and publishes from `main`
-and release tags when the repository has a
-[Documenter deploy key](https://documenter.juliadocs.org/stable/man/hosting/#Authentication:-SSH-Deploy-Keys)
-configured as `DOCUMENTER_KEY`. After the first deployment creates `gh-pages`,
-select that branch and its root folder as the
-[GitHub Pages publishing source](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site).
+The Documentation workflow builds the site on pull requests. Pushes to `main`
+and `v*` version tags trigger publishing. You can also run the workflow manually
+from `main`. DocumenterVitepress uses the built-in `GITHUB_TOKEN` to update the
+versioned `gh-pages` branch, and the same workflow publishes the complete tree
+to GitHub Pages.
+
+Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**.
+If the `github-pages` environment restricts deployments, allow the `main`
+branch and the `v*` tag pattern. The site serves `/dev/` and adds `/stable/`
+and version aliases when releases are published.
 
 ## MCMC inference
 
