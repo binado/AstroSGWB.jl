@@ -60,7 +60,7 @@ begin
         spectral_density,
         spectral_snr,
         Ωgw
-    using GWPopulations: COBA, OrderedUniformSourceMassPair, draw_event_pool
+    using GWPopulations: coba, draw, draw_event_pool, subpopulation, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DenseGaussianLikelihood,
         DiagonalGaussianLikelihood,
@@ -220,12 +220,13 @@ The model rescales a face-on reference catalog across Gauss–Legendre redshift 
 begin
     @info "building reference catalog" detectors = join(network.names, ",") num_sources
     _fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
-    _population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
-    _draws = QuasiMonteCarlo.sample(
+    _population = coba(OrderedUniformSourceMassPair(; source_mass_range...))
+    _draws = draw(
+        catalog_sampler,
+        subpopulation(
+            _population, (:source_frame_mass, :spin_1z, :spin_2z, :lambda_1, :lambda_2)
+        ),
         num_sources,
-        _population,
-        catalog_sampler;
-        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z, :lambda_1, :lambda_2),
     )
     _generator = IMRPhenomXAS_NRTidalv3(;
         minimum_frequency = first(catalog_frequencies),
@@ -261,15 +262,15 @@ begin
             minimum_redshift, maximum_redshift,
         )
         pool = draw_event_pool(rng, _population, redshifts, observation.pool_size)
-        draw = simulate_background(
+        simulated = simulate_background(
             rng, pool.sources, _generator, network, frequencies;
             observer_rate_hz = pool.observer_rate_hz,
             num_segments = observation.num_segments,
             segment_duration = observation.segment_duration,
             simulate_detector_noise = observation.detector_noise,
         )
-        @info "simulated mock observation" events = sum(draw.segment_counts)
-        draw.pair_spectral_density
+        @info "simulated mock observation" events = sum(simulated.segment_counts)
+        simulated.pair_spectral_density
     else
         npair = length(detector_pairs(network))
         provisional = DiagonalGaussianLikelihood(

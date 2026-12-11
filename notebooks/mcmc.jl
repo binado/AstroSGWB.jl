@@ -13,7 +13,7 @@ In this notebook, we perform Bayesian inference on the cosmological and astrophy
 This notebook is the only MCMC entry point and reads no configuration file: every setting lives in the configuration cell below.
 
 !!! note "Catalog"
-    The reference catalog is 2^19 (524,288) face-on BNS-like sources drawn from `COBA` via Owen-scrambled Sobol sampling with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are omitted from the draw: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent scalar `merger_rate(z, Λ)` for a physical population.
+    The reference catalog is 2^19 (524,288) face-on BNS-like sources drawn from `coba` via Owen-scrambled Sobol sampling with a uniform mass pair and waveforms from `IMRPhenomXAS` on a 5–200 Hz grid. Tidal deformabilities and inclination are omitted from the draw: the generator has no tides and the catalog is face-on. The merger rate is still a constant `R₀`; swap in a redshift-dependent scalar `merger_rate(z, Λ)` for a physical population.
 """
 
 # ╔═╡ 9a4b3c2d-5f6e-4b7a-8c1d-2e3f4a5b6c7d
@@ -121,12 +121,11 @@ begin
     # tail beyond `catalog_frequencies` (high z) truncates to zero by design.
     frequencies = range(20.0; step = 4.0, length = 16)
     fiducial_cosmology = FlatLCDM(fiducials.H0, fiducials.Ωm)
-    population = COBA(OrderedUniformSourceMassPair(; source_mass_range...))
-    draws = QuasiMonteCarlo.sample(
+    population = coba(OrderedUniformSourceMassPair(; source_mass_range...))
+    draws = draw(
+        catalog_sampler,
+        subpopulation(population, (:source_frame_mass, :spin_1z, :spin_2z)),
         num_sources,
-        population,
-        catalog_sampler;
-        sites = (:source_frame_mass_1, :source_frame_mass_2, :spin_1z, :spin_2z),
     )
     # `ReferenceCatalog` wants detector-frame masses at `reference_redshift` and bilby
     # aligned spins. COBA tides and inclination are omitted (no tides; face-on catalog).
@@ -340,7 +339,7 @@ begin
         detector_pairs,
         spectral_density,
         Ωgw
-    using GWPopulations: COBA, OrderedUniformSourceMassPair
+    using GWPopulations: coba, draw, subpopulation, OrderedUniformSourceMassPair
     using GWBackgroundInference:
         DiagonalGaussianLikelihood, gwbackground_turing_model, mean_cross_power
     using Distributions: Uniform
