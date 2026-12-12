@@ -15,6 +15,7 @@ using GWDistributions: year_to_second
 using Distributions: MvNormal, logpdf, mean, cov
 using GWBackgroundInference:
     AbstractObservation,
+    BackgroundMoments,
     DenseObservation,
     DiagonalObservation,
     amplitude_estimate,
@@ -107,7 +108,9 @@ end
     @test length(signal) == 6
     @test mean_cross_power(dense, m) ≈ signal
     @test cross_correlation_estimator(permutedims(reshape(signal, 2, 3)), _DETECTORS, frequencies) ≈ spectrum rtol = 1.0e-8
+    single_bin = BackgroundMoments(spectrum[1:1], nothing, nothing)
     for obs in (diagonal, dense)
+        @test_throws DimensionMismatch mean_cross_power(obs, single_bin)
         @test obs isa AbstractObservation
         d = distribution(obs, m)
         @test d isa MvNormal

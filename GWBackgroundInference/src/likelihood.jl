@@ -77,6 +77,8 @@ GWBackground.background_moments(model::AbstractBackgroundModel, Λ::NamedTuple, 
 
 """Expected cross powers `γ_ab(f) S_h(f)` ordered by detector pair, then frequency."""
 function mean_cross_power(obs::DiagonalObservation, m::BackgroundMoments)
+    length(m.spectral_density) == size(obs.overlap, 2) ||
+        throw(DimensionMismatch("spectral density must match the observation frequency grid"))
     return vec(transpose(obs.overlap) .* m.spectral_density)
 end
 mean_cross_power(obs::DenseObservation, m::BackgroundMoments) = mean_cross_power(obs.detector, m)
