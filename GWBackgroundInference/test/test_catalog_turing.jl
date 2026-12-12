@@ -4,17 +4,17 @@ using GWBackground:
     CatalogModel,
     InspiralBackground,
     Network,
-    ReferenceCatalog,
+    ReferenceCatalog, Reweighting, UniformWeights,
     SkySample,
     importance_relative_ess,
     spectral_density,
     total_merger_rate
 using GWBackgroundInference:
     GWBackgroundInference,
-    DenseGaussianLikelihood,
-    DiagonalGaussianLikelihood,
+    DenseObservation,
+    DiagonalObservation,
     gwbackground_turing_model,
-    log_likelihood,
+    background_moments, distribution,
     mean_cross_power
 using Test
 using Turing
@@ -31,7 +31,7 @@ end
 
 const _BAND = range(30.0; step = 30.0, length = 3)
 
-function _catalog()
+function _catalog(weighting = UniformWeights())
     cosmology = FlatLCDM(67.66, 0.3)
     frequencies = range(20.0; step = 20.0, length = 6)
     intensity = fill(1.0e-43, length(frequencies), 2)
@@ -45,7 +45,7 @@ function _catalog()
     )
     return CatalogModel(
         catalog;
-        frequencies = _BAND,
+        weighting, frequencies = _BAND,
         num_redshift_nodes = 6,
         merger_rate = (z, Λ) -> Λ.R₀,
         minimum_redshift = 0.05,
@@ -59,17 +59,12 @@ const _DETECTORS = Network([:H1, :L1])
 
 function _diagonal_setup()
     catalog = _catalog()
-    signal = let
-        provisional = DiagonalGaussianLikelihood(
-            catalog, _DETECTORS, _BAND, zeros(1, length(_BAND)); observation_time = 1.0
-        )
-        mean_cross_power(provisional, _Λ)
-    end
-    likelihood = DiagonalGaussianLikelihood(
-        catalog, _DETECTORS, _BAND, signal; observation_time = 1.0
-    )
-    return catalog, signal, likelihood
+    obs = DiagonalObservation(_DETECTORS, _BAND; observation_time = 1.0)
+    signal = mean_cross_power(obs, background_moments(catalog, _Λ, obs))
+    return catalog, signal, obs
 end
+
+_score(model, obs, data) = logpdf(distribution(obs, background_moments(model, _Λ, obs)), data)
 
 const _PRIOR_DENSITY = logpdf(Uniform(40.0, 100.0), _Λ.H0) +
     logpdf(Uniform(0.1, 0.5), _Λ.Ωm) +
@@ -83,24 +78,31 @@ const _PRIOR_DENSITY = logpdf(Uniform(40.0, 100.0), _Λ.H0) +
 end
 
 @testset "diagonal catalog logjoint is prior plus likelihood" begin
-    catalog, _, likelihood = _diagonal_setup()
-    general = gwbackground_turing_model(likelihood, _full_prior())
-    @test Turing.logjoint(general, _Λ) ≈ _PRIOR_DENSITY + log_likelihood(likelihood, _Λ)
+    catalog, signal, obs = _diagonal_setup()
+    general = gwbackground_turing_model(catalog, obs, signal, _full_prior())
+    @test Turing.logjoint(general, _Λ) ≈ _PRIOR_DENSITY + _score(catalog, obs, signal)
     @test isfinite(Turing.logjoint(general | (; R₀ = _Λ.R₀), (; H0 = _Λ.H0, Ωm = _Λ.Ωm)))
     recorded = DynamicPPL.ParamsWithStats(DynamicPPL.InitFromParams(_Λ), general).params
     @test recorded[@varname(total_merger_rate)] ≈ total_merger_rate(catalog, _Λ)
     @test recorded[@varname(importance_relative_ess)] ≈ importance_relative_ess(catalog, _Λ)
 end
 
+@testset "invalid importance weights reject a proposal" begin
+    _, signal, obs = _diagonal_setup()
+    catalog = _catalog(Reweighting((intrinsic, Λ) -> [NaN, 0.0]))
+    @test_throws ArgumentError background_moments(catalog, _Λ, obs)
+    @test Turing.logjoint(gwbackground_turing_model(catalog, obs, signal, _full_prior()), _Λ) == -Inf
+end
+
 @testset "dense catalog likelihood scores and samples" begin
     catalog, signal, _ = _diagonal_setup()
     sky = SkySample([0.2, 1.4, 2.6, 4.0], [0.3, -0.4, 0.8, -0.2], fill(0.25, 4))
-    dense = DenseGaussianLikelihood(
-        catalog, _DETECTORS, _BAND, signal, sky; observation_time = 1.0
+    dense = DenseObservation(
+        _DETECTORS, _BAND, sky; observation_time = 1.0
     )
-    @test Turing.logjoint(gwbackground_turing_model(dense, _full_prior()), _Λ) ≈
-        _PRIOR_DENSITY + log_likelihood(dense, _Λ)
-    dense_turing = gwbackground_turing_model(dense, _full_prior()) | (; R₀ = _Λ.R₀)
+    @test Turing.logjoint(gwbackground_turing_model(catalog, dense, signal, _full_prior()), _Λ) ≈
+        _PRIOR_DENSITY + _score(catalog, dense, signal)
+    dense_turing = gwbackground_turing_model(catalog, dense, signal, _full_prior()) | (; R₀ = _Λ.R₀)
     chain = sample(
         dense_turing, Turing.NUTS(2, 0.8), 2;
         progress = false, initial_params = InitFromParams((; H0 = _Λ.H0, Ωm = _Λ.Ωm))
@@ -109,7 +111,7 @@ end
 end
 
 @testset "InspiralBackground also works in gwbackground_turing_model" begin
-    _, signal, _ = _diagonal_setup()
+    _, signal, obs = _diagonal_setup()
     inspiral = InspiralBackground(
         (z, Λ) -> Λ.R₀;
         frequencies = _BAND,
@@ -119,9 +121,6 @@ end
         maximum_component_mass = 30.0,
         redshift_quadrature_order = 8
     )
-    inspiral_lik = DiagonalGaussianLikelihood(
-        inspiral, _DETECTORS, _BAND, signal; observation_time = 1.0
-    )
-    @test Turing.logjoint(gwbackground_turing_model(inspiral_lik, _full_prior()), _Λ) ≈
-        _PRIOR_DENSITY + log_likelihood(inspiral_lik, _Λ)
+    @test Turing.logjoint(gwbackground_turing_model(inspiral, obs, signal, _full_prior()), _Λ) ≈
+        _PRIOR_DENSITY + _score(inspiral, obs, signal)
 end

@@ -8,7 +8,7 @@ using GWBackground:
     Reweighting,
     UniformWeights,
     ReferenceCatalog,
-    forward,
+    background_moments,
     phinney_kernel,
     propagation_distance_ratio,
     importance_relative_ess,
@@ -329,13 +329,12 @@ end
     @test below[1, 1] == 1 && below_fraction[1, 1] == 0.0
 end
 
-@testset "ForwardDiff extension and public forward hook" begin
+@testset "ForwardDiff extension and background moments" begin
     @test Base.get_extension(GWBackground, :GWBackgroundForwardDiffExt) !== nothing
     catalog = _catalog(fill(1.0e-46, 5), fill(2.0e-46, 5))
     model = _model(catalog)
-    pass_default = forward(model, _Λ)
-    @test pass_default.intensity_second_moment === nothing
-    @test pass_default.spectral_density ≈ spectral_density(model, _Λ)
-    pass_dense = forward(model, _Λ, Val(true))
-    @test pass_dense.intensity_second_moment ≈ intensity_second_moment(model, _Λ)
+    m = background_moments(model, _Λ)
+    @test m.spectral_density ≈ spectral_density(model, _Λ)
+    @test m.intensity_second_moment ≈ intensity_second_moment(model, _Λ)
+    @test m.total_merger_rate ≈ total_merger_rate(model, _Λ)
 end

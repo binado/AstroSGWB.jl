@@ -12,18 +12,18 @@ using GWBackground:
     spectral_density,
     stokes_overlap_reduction_functions
 using GWDistributions: year_to_second
-using Distributions: MvNormal, logpdf
+using Distributions: MvNormal, logpdf, mean, cov
 using GWBackgroundInference:
-    AbstractGaussianLikelihood,
-    DenseGaussianLikelihood,
-    DiagonalGaussianLikelihood,
+    AbstractObservation,
+    DenseObservation,
+    DiagonalObservation,
     amplitude_estimate,
     amplitude_variance,
     amplitude_weights,
     covariance,
     covariance_components,
-    forward,
-    log_likelihood,
+    background_moments,
+    distribution,
     mean_cross_power
 using LinearAlgebra: Diagonal, Symmetric, diag, dot
 using Test
@@ -64,35 +64,34 @@ end
 @testset "dense covariance includes count, intensity and polarization" begin
     model = _likelihood_model()
     frequencies = [30.0, 60.0]
-    observed = zeros(3, 2)
     observation_time = 0.4
     sky = _sky(0.0)
-    diagonal = DiagonalGaussianLikelihood(model, _DETECTORS, frequencies, observed; observation_time)
-    dense = DenseGaussianLikelihood(model, _DETECTORS, frequencies, observed, sky; observation_time)
-    pass = forward(dense, _Λ)
-    components = covariance_components(dense, pass)
+    diagonal = DiagonalObservation(_DETECTORS, frequencies; observation_time)
+    dense = DenseObservation(_DETECTORS, frequencies, sky; observation_time)
+    m = background_moments(model, _Λ, dense)
+    components = covariance_components(dense, m)
     @test keys(components) == (:detector, :count, :intensity, :linear, :circular)
-    @test components == covariance_components(dense, _Λ)
-    @test components.detector == covariance(diagonal, _Λ)
-    @test sum(components) ≈ covariance(dense, _Λ) rtol = 1.0e-13
+    @test components == covariance_components(dense, background_moments(model, _Λ))
+    @test components.detector == covariance(diagonal, m)
+    @test sum(components) ≈ covariance(dense, m) rtol = 1.0e-13
 
     seconds = year_to_second(observation_time)
-    mean = vec(permutedims(mean_cross_power(dense, _Λ)))
-    expected_count = pass.derived.total_merger_rate * seconds
+    mean = mean_cross_power(dense, m)
+    expected_count = m.total_merger_rate * seconds
     @test components.count ≈ mean * transpose(mean) / expected_count rtol = 1.0e-13
 
     overlaps = stokes_overlap_reduction_functions(_DETECTORS, frequencies, sky)
     indices = [(pair, bin) for pair in 1:3 for bin in 1:2]
     term(overlap) = [
         NORMALIZED_ORF_SCALE^2 / seconds * overlap[pair, bin, other, other_bin] *
-            pass.intensity_second_moment[bin, other_bin] for
+            m.intensity_second_moment[bin, other_bin] for
             (pair, bin) in indices, (other, other_bin) in indices
     ]
     @test components.count + components.intensity ≈ term(overlaps.II) rtol = 1.0e-13
     @test components.linear ≈ term((overlaps.QQ + overlaps.UU) / 71) rtol = 1.0e-13
     @test components.circular ≈ term((69 / 71) * overlaps.VV) rtol = 1.0e-13
 
-    no_mergers = covariance_components(dense, merge(_Λ, (; R₀ = 0.0)))
+    no_mergers = covariance_components(dense, background_moments(model, merge(_Λ, (; R₀ = 0.0))))
     @test sum(no_mergers) == no_mergers.detector
     @test all(iszero, (no_mergers.count, no_mergers.intensity, no_mergers.linear, no_mergers.circular))
 end
@@ -101,50 +100,40 @@ end
     model = _likelihood_model()
     frequencies = [30.0, 60.0]
     spectrum = spectral_density(model, _Λ)
-    signal = let
-        provisional = DiagonalGaussianLikelihood(
-            model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0
-        )
-        mean_cross_power(provisional, _Λ)
+    diagonal = DiagonalObservation(_DETECTORS, frequencies; observation_time = 1.0)
+    dense = DenseObservation(_DETECTORS, frequencies, _sky(0.0); observation_time = 1.0)
+    m = background_moments(model, _Λ)
+    signal = mean_cross_power(diagonal, m)
+    @test length(signal) == 6
+    @test mean_cross_power(dense, m) ≈ signal
+    @test cross_correlation_estimator(permutedims(reshape(signal, 2, 3)), _DETECTORS, frequencies) ≈ spectrum rtol = 1.0e-8
+    for obs in (diagonal, dense)
+        @test obs isa AbstractObservation
+        d = distribution(obs, m)
+        @test d isa MvNormal
+        @test mean(d) ≈ signal
+        @test cov(d) ≈ sum(covariance_components(obs, m))
+        @test isfinite(logpdf(d, rand(d)))
     end
-    diagonal = DiagonalGaussianLikelihood(
-        model, _DETECTORS, frequencies, signal; observation_time = 1.0
-    )
-    dense = DenseGaussianLikelihood(
-        model, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0
-    )
-    @test diagonal isa AbstractGaussianLikelihood
-    @test dense isa AbstractGaussianLikelihood
-    @test mean_cross_power(diagonal, _Λ) ≈ signal
-    @test mean_cross_power(dense, _Λ) ≈ signal
-    diagonal_covariance = covariance(diagonal, _Λ)
+    diagonal_covariance = covariance(diagonal, m)
     @test diagonal_covariance isa Diagonal
-    @test diagonal_covariance ≈ Diagonal(diag(diagonal_covariance))
-    # The stored data are the mean, so the quadratic term vanishes.
     variance = diag(diagonal_covariance)
     expected = -0.5 * (sum(log, variance) + length(variance) * log(2π))
-    @test log_likelihood(diagonal, _Λ) ≈ expected
-    dense_covariance = covariance(dense, _Λ)
-    @test dense_covariance ≉ diagonal_covariance
+    @test logpdf(distribution(diagonal, m), signal) ≈ expected
+    dense_covariance = covariance(dense, m)
     @test !iszero(dense_covariance - Diagonal(diag(dense_covariance)))
-    @test log_likelihood(diagonal, _Λ) > log_likelihood(diagonal, merge(_Λ, (; R₀ = 90.0)))
-    @test isfinite(log_likelihood(dense, _Λ))
-    weights = amplitude_weights(diagonal, _Λ)
-    flat = [signal[pair, bin] for pair in 1:3 for bin in 1:2]
-    @test amplitude_estimate(weights, flat) ≈ 1
-    @test amplitude_variance(weights, diagonal_covariance) ≈
-        1 / sum(flat .^ 2 ./ diag(diagonal_covariance))
+    @test expected > logpdf(distribution(diagonal, background_moments(model, merge(_Λ, (; R₀ = 90.0)))), signal)
+    weights = amplitude_weights(diagonal, m)
+    @test amplitude_estimate(weights, signal) ≈ 1
+    @test amplitude_variance(weights, diagonal_covariance) ≈ 1 / sum(signal .^ 2 ./ variance)
+    @test_throws MethodError amplitude_weights(dense, m)
 
-    @test_throws ArgumentError amplitude_weights(dense, _Λ)
-    @test cross_correlation_estimator(signal, _DETECTORS, frequencies) ≈ spectrum rtol = 1.0e-8
-
-    # Dense likelihood must be differentiable w.r.t. cosmology and rate parameters.
-    dR0 = ForwardDiff.derivative(r -> log_likelihood(dense, merge(_Λ, (; R₀ = r))), 40.0)
+    score(Λ) = logpdf(distribution(dense, background_moments(model, Λ)), signal)
+    dR0 = ForwardDiff.derivative(r -> score(merge(_Λ, (; R₀ = r))), 40.0)
     @test isfinite(dR0) && !iszero(dR0)
-    dH0 = ForwardDiff.derivative(h -> log_likelihood(dense, merge(_Λ, (; H0 = h))), 70.0)
+    dH0 = ForwardDiff.derivative(h -> score(merge(_Λ, (; H0 = h))), 70.0)
     @test isfinite(dH0) && !iszero(dH0)
 
-    # InspiralBackground plugs directly into DiagonalGaussianLikelihood.
     inspiral = InspiralBackground(
         (z, Λ) -> Λ.R₀;
         frequencies,
@@ -154,25 +143,11 @@ end
         maximum_component_mass = 30.0,
         redshift_quadrature_order = 8
     )
-    inspiral_lik = DiagonalGaussianLikelihood(
-        inspiral, _DETECTORS, frequencies, signal; observation_time = 1.0
-    )
-    @test isfinite(log_likelihood(inspiral_lik, _Λ))
-    # A dense likelihood needs an intensity second moment, which only a CatalogModel has.
-    @test_throws MethodError DenseGaussianLikelihood(
-        inspiral, _DETECTORS, frequencies, signal, _sky(0.0); observation_time = 1.0
-    )
-    # A forward pass scores identically to a direct evaluation, and carries the catalog's
-    # derived quantities only when the model has them.
-    @test log_likelihood(diagonal, forward(diagonal, _Λ)) ≈ log_likelihood(diagonal, _Λ)
-    @test log_likelihood(dense, forward(dense, _Λ)) ≈ log_likelihood(dense, _Λ)
-    @test forward(diagonal, _Λ).intensity_second_moment === nothing
-    @test keys(forward(dense, _Λ).derived) == (:total_merger_rate, :importance_relative_ess)
-    @test forward(inspiral_lik, _Λ).derived == (;)
-
-    @test_throws ArgumentError DiagonalGaussianLikelihood(
-        model, Network([:H1]), frequencies, zeros(0, 2); observation_time = 1.0
-    )
+    @test isfinite(logpdf(distribution(diagonal, background_moments(inspiral, _Λ)), signal))
+    @test_throws MethodError background_moments(inspiral, _Λ, dense)
+    @test background_moments(model, _Λ, diagonal).intensity_second_moment === nothing
+    @test background_moments(inspiral, _Λ).total_merger_rate === nothing
+    @test_throws ArgumentError DiagonalObservation(Network([:H1]), frequencies; observation_time = 1.0)
 end
 
 @testset "dense log likelihood is the Gaussian density of its mean and covariance" begin
@@ -180,20 +155,14 @@ end
     # Detector and shot noise both scale as 1/T, so only the rate can make shot noise dominate.
     Λ = merge(_Λ, (; R₀ = 3.0e6))
     frequencies = [30.0, 60.0]
-    diagonal = DiagonalGaussianLikelihood(
-        model, _DETECTORS, frequencies, zeros(3, 2); observation_time = 1.0
-    )
-    observed = 1.3 .* mean_cross_power(diagonal, Λ)
-    dense = DenseGaussianLikelihood(
-        model, _DETECTORS, frequencies, observed, _sky(0.0); observation_time = 1.0
-    )
-    flatten(x) = vec(permutedims(x))
-    reference(C) = logpdf(
-        MvNormal(flatten(mean_cross_power(dense, Λ)), Symmetric(Matrix(C))), flatten(observed)
-    )
-    full = reference(covariance(dense, Λ))
-    @test !isapprox(full, reference(covariance_components(dense, Λ).detector); rtol = 1.0e-3)
-    @test log_likelihood(dense, Λ) ≈ full rtol = 1.0e-10
+    dense = DenseObservation(_DETECTORS, frequencies, _sky(0.0); observation_time = 1.0)
+    m = background_moments(model, Λ)
+    μ = mean_cross_power(dense, m)
+    observed = 1.3 .* μ
+    components = covariance_components(dense, m)
+    full = logpdf(MvNormal(μ, Symmetric(sum(components))), observed)
+    @test !isapprox(full, logpdf(MvNormal(μ, components.detector), observed); rtol = 1.0e-3)
+    @test logpdf(distribution(dense, m), observed) ≈ full rtol = 1.0e-10
 end
 
 function _reweighted_model()
@@ -220,8 +189,10 @@ function _reweighted_model()
 end
 
 # The ForwardDiff derivative of the log likelihood in `μ` matches a central finite difference.
-function _test_μ_gradient(likelihood)
-    score(μ) = log_likelihood(likelihood, merge(_Λ, (; μ)))
+function _test_μ_gradient(obs)
+    model = _reweighted_model()
+    observed = 0.8 .* mean_cross_power(obs, background_moments(model, merge(_Λ, (; μ = 30.0)), obs))
+    score(μ) = logpdf(distribution(obs, background_moments(model, merge(_Λ, (; μ)), obs)), observed)
     μ0 = 32.0
     gradient = ForwardDiff.derivative(score, μ0)
     step = 1.0e-4
@@ -230,22 +201,8 @@ function _test_μ_gradient(likelihood)
     return @test gradient ≈ finite rtol = 1.0e-4
 end
 
-@testset "diagonal likelihood gradients follow the importance weights" begin
-    likelihood = DiagonalGaussianLikelihood(
-        _reweighted_model(), _DETECTORS, [30.0, 60.0], zeros(3, 2); observation_time = 1.0
-    )
-    _test_μ_gradient(likelihood)
-end
-
-@testset "dense likelihood gradients follow the importance weights" begin
-    model = _reweighted_model()
+@testset "likelihood gradients follow the importance weights" begin
     band = [30.0, 60.0]
-    provisional = DenseGaussianLikelihood(
-        model, _DETECTORS, band, zeros(3, 2), _sky(0.0); observation_time = 1.0
-    )
-    observed = 0.8 .* mean_cross_power(provisional, merge(_Λ, (; μ = 30.0)))
-    likelihood = DenseGaussianLikelihood(
-        model, _DETECTORS, band, observed, _sky(0.0); observation_time = 1.0
-    )
-    _test_μ_gradient(likelihood)
+    _test_μ_gradient(DiagonalObservation(_DETECTORS, band; observation_time = 1.0))
+    _test_μ_gradient(DenseObservation(_DETECTORS, band, _sky(0.0); observation_time = 1.0))
 end

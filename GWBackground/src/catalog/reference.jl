@@ -225,7 +225,7 @@ abstract type AbstractWeighting end
 The target population is the proposal, so every draw has weight `1/n`. The intensity
 contraction is then independent of `Λ` and is done once when the [`CatalogModel`](@ref) is
 built. `cache_second_moment = true` also precomputes the intensity Gram matrix, which a
-`DenseGaussianLikelihood` otherwise recomputes on each evaluation.
+dense observation otherwise recomputes on each evaluation.
 """
 Base.@kwdef struct UniformWeights <: AbstractWeighting
     cache_second_moment::Bool = false
@@ -384,7 +384,7 @@ _weighted_gram(intensity, weights) = (intensity .* weights') * transpose(intensi
 
 # Draw weights for one `Λ`: `(; log_weights, weights)`. Uniform weights never build a
 # length-n vector; both fields are `nothing` and every consumer dispatches on the
-# weighting instead. `strict = false` lets NaN/`+Inf` propagate (see `forward`).
+# weighting instead. `strict = false` lets NaN/`+Inf` propagate during sampling.
 _importance(::_UniformContraction, ::CatalogModel, ::NamedTuple, ::Bool) =
     (; log_weights = nothing, weights = nothing)
 function _importance(
@@ -513,31 +513,26 @@ end
 _spectrum(model::CatalogModel, kernel, weights) =
     INCLINATION_MEAN .* (_node_intensity(model, _mean_intensity(model.weighting, model, weights)) * kernel)
 
-# `Val` dispatch keeps `forward` type-stable: the second-moment field is `Nothing` or an
+# `Val` dispatch keeps `_catalog_moments` type-stable: the second-moment field is `Nothing` or an
 # array, decided at compile time.
 _maybe_second_moment(::Val{false}, args...) = nothing
 _maybe_second_moment(::Val{true}, args...) = _second_moment_from_weights(args...)
 
-# Both `Val`s are spelled out so these are more specific than the generic `Val{false}`
-# fallback for any `AbstractBackgroundModel`.
-forward(model::CatalogModel, Λ::NamedTuple, need::Val{false}; strict::Bool = true) =
-    _catalog_forward(model, Λ, need; strict)
-forward(model::CatalogModel, Λ::NamedTuple, need::Val{true}; strict::Bool = true) =
-    _catalog_forward(model, Λ, need; strict)
+background_moments(model::CatalogModel, Λ::NamedTuple) =
+    first(_catalog_moments(model, Λ, Val(true)))
 
-function _catalog_forward(
-        model::CatalogModel, Λ::NamedTuple, need_second_moment::Val; strict::Bool
+function _catalog_moments(
+        model::CatalogModel, Λ::NamedTuple, need_second_moment::Val; strict::Bool = true
     )
     cosmo, rate, ratio, kernel = _kernel_state(model, Λ)
     log_weights, weights = _importance(model, Λ; strict)
     second_moment = _maybe_second_moment(
         need_second_moment, model, cosmo, kernel, ratio, weights
     )
-    derived = (;
-        total_merger_rate = _total_merger_rate(model, cosmo, rate),
-        importance_relative_ess = _relative_ess(model.weighting, log_weights; strict),
+    moments = BackgroundMoments(
+        _spectrum(model, kernel, weights), second_moment, _total_merger_rate(model, cosmo, rate)
     )
-    return ForwardPass(_spectrum(model, kernel, weights), second_moment, derived)
+    return moments, _relative_ess(model.weighting, log_weights; strict)
 end
 
 """Mean spectral density `S_h(f)` in strain² Hz⁻¹."""

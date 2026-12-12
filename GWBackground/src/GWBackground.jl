@@ -32,7 +32,7 @@ include("constants.jl")
 include("frequency.jl")
 include("waveform.jl")
 include("spectral_density.jl")
-include("forward.jl")
+include("moments.jl")
 include("catalog/reference.jl")
 include("detector/network.jl")
 include("detector/overlap.jl")
@@ -50,8 +50,8 @@ export ReferenceCatalog,
     AbstractWeighting,
     UniformWeights,
     Reweighting,
-    ForwardPass,
-    forward,
+    BackgroundMoments,
+    background_moments,
     phinney_kernel,
     propagation_distance_ratio,
     relative_ess,
