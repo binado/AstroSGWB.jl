@@ -54,7 +54,6 @@ begin
         simulate_background,
         SkySample,
         UniformWeights,
-        detector_pairs,
         effective_psd,
         frequency_bin_width,
         spectral_density,
@@ -62,9 +61,9 @@ begin
         Ωgw
     using GWPopulations: coba, draw_event_pool, OrderedUniformSourceMassPair
     using GWBackgroundInference:
-        DenseGaussianLikelihood,
-        DiagonalGaussianLikelihood,
-        gwbackground_turing_model,
+        DenseObservation,
+        DiagonalObservation,
+        background_moments, gwbackground_turing_model,
         mean_cross_power
     using GWDistributions: RedshiftDistribution, madau_dickinson_rate, second_to_year
 
@@ -253,6 +252,13 @@ model = CatalogModel(
 
 # ╔═╡ 1a2b3c4d-0013-4a00-8000-000000000013
 begin
+    pair_obs = if likelihood_variant === :diagonal
+        DiagonalObservation(network, frequencies; observation_time)
+    elseif likelihood_variant === :dense
+        DenseObservation(network, frequencies, isotropic_sky(response_draws, response_seed); observation_time)
+    else
+        throw(ArgumentError("unsupported likelihood_variant $(repr(likelihood_variant))"))
+    end
     signal = if observation.simulate
         rng = MersenneTwister(seed)
         redshifts = RedshiftDistribution(;
@@ -268,37 +274,9 @@ begin
             simulate_detector_noise = observation.detector_noise,
         )
         @info "simulated mock observation" events = sum(draw.segment_counts)
-        draw.pair_spectral_density
+        vec(permutedims(draw.pair_spectral_density))
     else
-        npair = length(detector_pairs(network))
-        provisional = DiagonalGaussianLikelihood(
-            model, network, frequencies, zeros(npair, length(frequencies)); observation_time
-        )
-        mean_cross_power(provisional, fiducials)
-    end
-    pair_likelihood = if likelihood_variant === :diagonal
-        DiagonalGaussianLikelihood(
-            model,
-            network,
-            frequencies,
-            signal;
-            observation_time = observation_time,
-        )
-    elseif likelihood_variant === :dense
-        DenseGaussianLikelihood(
-            model,
-            network,
-            frequencies,
-            signal,
-            isotropic_sky(response_draws, response_seed);
-            observation_time = observation_time,
-        )
-    else
-        throw(
-            ArgumentError(
-                "unsupported likelihood_variant $(repr(likelihood_variant)); supported: :diagonal, :dense",
-            )
-        )
+        mean_cross_power(pair_obs, background_moments(model, fiducials, pair_obs))
     end
 end
 
@@ -368,7 +346,7 @@ end
 begin
     _sampled_prior = NamedTuple{Tuple(sample_only)}(hyperprior)
     _fixed = Base.structdiff(fiducials, _sampled_prior)
-    turing_model = gwbackground_turing_model(pair_likelihood, md_prior(hyperprior)) | _fixed
+    turing_model = gwbackground_turing_model(model, pair_obs, signal, md_prior(hyperprior)) | _fixed
     _nuts = Turing.NUTS(
         sampler.nadapts,
         sampler.target_acceptance;

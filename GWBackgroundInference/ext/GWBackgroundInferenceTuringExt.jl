@@ -1,34 +1,36 @@
 module GWBackgroundInferenceTuringExt
 
-using GWBackgroundInference:
-    GWBackgroundInference, AbstractGaussianLikelihood, forward, log_likelihood
+using GWBackgroundInference: GWBackgroundInference, AbstractObservation, _evaluate, distribution
+using LinearAlgebra: PosDefException
 using Turing
 
-# `:=` sites need literal names, so each derived-quantity schema a model can return gets its
-# own submodel method. Names match the Python `astrogwb` stack.
-@model function _derived_sites(
-        derived::NamedTuple{(:total_merger_rate, :importance_relative_ess)}
-    )
-    total_merger_rate := derived.total_merger_rate
-    importance_relative_ess := derived.importance_relative_ess
-    return nothing
-end
-
-@model function _derived_sites(derived::NamedTuple{()})
-    return nothing
+# Reject invalid proposals without hiding unrelated model errors.
+function _proposal(obs, m)
+    all(isfinite, m.spectral_density) || return nothing
+    isnothing(m.intensity_second_moment) || all(isfinite, m.intensity_second_moment) || return nothing
+    try
+        return distribution(obs, m)
+    catch err
+        err isa PosDefException || rethrow()
+        return nothing
+    end
 end
 
 @model function GWBackgroundInference.gwbackground_turing_model(
-        likelihood::AbstractGaussianLikelihood,
-        prior_model
+        model, obs::AbstractObservation, data::AbstractVector, prior_model
     )
     Λ ~ to_submodel(prior_model, false)
-    # `strict = false`: a NaN/`+Inf` importance weight at a wild NUTS proposal must reject
-    # that point (non-finite score -> `-Inf` below), not abort the chain.
-    pass = forward(likelihood, Λ; strict = false)
-    derived_return ~ to_submodel(_derived_sites(pass.derived), false)
-    score = log_likelihood(likelihood, pass)
-    Turing.@addlogprob! isnan(score) ? oftype(score, -Inf) : score
+    m, ess = _evaluate(model, Λ, obs; strict = false)
+    if ess !== nothing
+        total_merger_rate := m.total_merger_rate
+        importance_relative_ess := ess
+    end
+    d = _proposal(obs, m)
+    if d === nothing
+        Turing.@addlogprob! -Inf
+        return nothing
+    end
+    data ~ d
     return nothing
 end
 
